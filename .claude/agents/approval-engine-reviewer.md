@@ -25,8 +25,8 @@ model: opus
 - `all_stages_approved?` の guard が AASM `approve` イベントに付いているか（全段階 approved でないのに host が approved に遷移しないか）。assignment 皆無で `approved` に落ちる経路がないか
 
 ### C. AASM 状態機械（§13）
-- enum 整数は **append-only/凍結**（リオーダ・再利用禁止）。`approval_status` の applying:0/approved:1/rejected:2/canceled:3、撤回の 4/5 予約、`MonthlyAttendanceSummary.status` 等
-- **terminal 状態から再遷移できないか**（approved/rejected/canceled/withdrawn は終端）。撤回フロー（2-5）の `withdrawal_requested` は承認イベントを**未定義**にして `InvalidTransition` で構造的に承認再起動を防ぐ設計（§7.6）— guard でなくイベント不在で塞いでいるか
+- enum 整数は **append-only/凍結**（リオーダ・再利用禁止）。`approval_status` の applying:0/approved:1/rejected:2/canceled:3/withdrawal_requested:4/withdrawn:5、`MonthlyAttendanceSummary.status` 等
+- **terminal 状態から再遷移できないか**（rejected/canceled/withdrawn は終端。approved から出る遷移は `Withdrawable` の `request_withdrawal` だけ）。撤回フローの `withdrawal_requested` は承認イベントを**未定義**にして `InvalidTransition` で構造的に承認再起動を防ぐ設計（§7.6）— guard でなくイベント不在で塞いでいるか
 - `whiny_persistence: true`（bang の save 失敗を例外化・偽 success 隠蔽防止）が維持されているか
 - 締め状態機械（§13.4）: aggregating へ戻さない・finalized→deferred の差戻し等、図と一致するか
 
@@ -41,7 +41,7 @@ model: opus
 - 副作用が触る残高・AR・履歴が**承認対象の owner（requester）名義**で、acting_user（承認者）名義に誤って書いていないか
 
 ### F. 監査証跡の整合（§4.14・§13.6）
-- 承認の副作用が `AttendanceHistory` に記録される場合、event_type が §4.14 の**凍結 taxonomy（9 値・末尾追加のみ）**に存在する値か（存在しない値を参照していないか）。actor（操作者）必須の event_type で actor を埋めているか
+- 承認の副作用が `AttendanceHistory` に記録される場合、event_type が §4.14 の**凍結 taxonomy（末尾追加のみ・現行値は `AttendanceHistory.event_types` が正）**に存在する値か（存在しない値を参照していないか）。actor（操作者）必須の event_type で actor を埋めているか
 - 撤回復元（2-5）が履歴参照で前後値を再現する設計と整合するか
 
 ## 出力形式
