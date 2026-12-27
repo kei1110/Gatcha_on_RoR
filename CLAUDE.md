@@ -73,7 +73,7 @@ bin/rails console                                   # 起動後まず鉄則 3 �
 > 挙動上の禁止則は冒頭「鉄則」に集約済み。ここは環境まわりの罠のみ。実装・テストの罠台帳は docs/RAILS_GOTCHAS.md。
 
 - **OpenSSL:** Ruby の導入に openssl 向けの特別な設定は要らない。openssl エラーが出たら `docs/superpowers/plans/2026-06-14-ruby-4-0-2-upgrade.md` の回避策を参照
-- **Ruby 更新後の古いシェル:** 更新前から開いている Claude Code は旧 Ruby を指し続け、`bundle` が gem 不足で落ち、rails MCP も起動しない。再起動するか、コマンドの前に `eval "$(mise env -s bash)"` を実行する（MCP は再起動が必要）
+- **Ruby 更新後の古いシェル:** 更新前から開いている Claude Code は旧 Ruby を指し続け、`bundle` が gem 不足で落ち、rails MCP も起動しない。`/restart` は環境変数を引き継ぐため、MCP はつながっても `bundle` は直らない。終了して新しいターミナルから `claude --continue` で起動し直すか、コマンドの前に `eval "$(mise env -s bash)"` を実行する
 - **rails MCP:** `rails-mcp-server` は版管理ツール経由で起動し、cwd の `.ruby-version` で Ruby を解決 → プロジェクト直下で起動されること。**Ruby アップグレード時は新 Ruby へ `gem install rails-mcp-server` で入れ直す**（Bundler 管理外の実行系ツールゆえ bundle では追従しない。怠ると `/mcp` が `Failed to reconnect: -32000` で死ぬ。詳細は docs/RAILS_GOTCHAS.md「Ruby / ツールチェーン」）
 
 ## ワークフロー
