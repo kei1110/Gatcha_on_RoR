@@ -112,11 +112,19 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 ### 必須 `belongs_to` の同一組織 validator は presence と二重発火し model テストで単体検証できない
 
 - **WHAT**: 必須 `belongs_to`（`target_user` 等）に付けた `x_must_belong_to_same_organization` を model spec の「他 org の id を代入 → `be_invalid`」で検証しても、**validator を消しても緑のまま**（単体検証できていない）。`errors[:x]` を見ても判別不能
-- **WHY**: acts_as_tenant が関連を自テナントに default scope するため、他 org の id を代入すると `x` は `nil` ロード → **必須 `belongs_to` の presence 検証だけで invalid**（`errors[:x]` にも presence の "must exist" が入る）。custom validator は presence と同じ属性に二重発火し、出力が区別できない。**optional `belongs_to`（`subject_user` 等）は presence を通る**ため custom validator が唯一の砦＝ model `be_invalid` が判別的、という非対称がある
+- **WHY**: acts_as_tenant が関連を自テナントに default scope するため、他 org の id を代入すると `x` は `nil` ロード → **必須 `belongs_to` の presence 検証だけで invalid**（`errors[:x]` にも presence の "must exist" が入る）。custom validator は presence と同じ属性に二重発火し、出力が区別できない。**optional `belongs_to`（`subject_user` 等）は presence を通る**が、acts_as_tenant 2.x は任意の関連も自分で検証するため、こちらも `be_invalid` だけでは判別できない（1.x では判別できた。下の「2.x への更新」を参照）
 - **HOW**: 必須参照の検証可能な防衛線は**複合 FK**。`save!(validate: false)` で `ActiveRecord::InvalidForeignKey` を確認（model 層を貫通して DB 制約だけを露出）。model validator は §3.6-(2) 二層防御の belt-and-suspenders として残すが、テストの判別性は DB 層で担保する。spec 作法は `.claude/skills/gen-spec` 規約 4a/4b 参照
 - verified: 2026-06-26（4-1a whole-branch review〔opus〕で顕在化・gen-spec 規約 #4 を二層化して還流）
 
 ---
+
+### acts_as_tenant 2.x への更新で、独自検証の spec が空振りになり、エラー文言が欠ける
+
+- **WHAT**: 1.0.1 → 2.3.5 でテストは全件通るのに、① `User#manager` と `LeaveRequest#leave_type` の同一組織検証を消しても spec が落ちなくなった ② 他組織の ID を渡したときの画面のエラーが「Translation missing…」になった
+- **WHY**: 2.x は `acts_as_tenant` より後に宣言した `belongs_to`・任意の関連・polymorphic も検証し、`x_id` にエラーを足す。`be_invalid` や「`errors[:x_id]` がある」だけの spec は、gem のエラーで緑になる。文言は翻訳キー方式に変わり、同梱訳は英語だけ
+- **HOW**: 独自検証の spec は文言まで assert する。訳は `ja.yml` の `activerecord.errors.messages.acts_as_tenant` に置き、独自検証と同じ語（「同一組織」）を使わない。独自検証と複合 FK は gem の検証と重なっても残す（gem の検証は `validate: false` や一括更新では働かない）
+- **そのほかの変化**: テナント設定中に別組織を指定して作成すると、黙って現在の組織に置き換わる代わりに検証エラーになる
+- verified: acts_as_tenant 1.0.1 / 2.3.5・Rails 8.1.4.1 / 2026-12-27（独自検証 22 件を 1 件ずつ無効にして両版で比較）
 
 ### `ActsAsTenant.with_tenant(信頼できない record.organization)` はテナント境界ではなく昇格プリミティブ（4-2c-2・verified 2026-07-09）
 

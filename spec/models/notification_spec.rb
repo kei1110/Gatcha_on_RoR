@@ -69,6 +69,7 @@ RSpec.describe Notification do
       n = build(:notification)
       n.subject_user_id = foreign.id
       expect(n).to be_invalid
+      expect(n.errors[:subject_user]).to include("は同一組織でなければなりません")
     end
   end
 
