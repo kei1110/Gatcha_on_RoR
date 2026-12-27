@@ -1180,23 +1180,23 @@ CCR 承認時、`original_clock_in/out` と現在の `AttendanceRecord` 値を�
 
 ## 10. バックグラウンドジョブ（SolidQueue）
 
-バッチ処理は Active Job + SolidQueue で構成する。定期ジョブは `config/recurring.yml`（Fugit 構文）。
+バッチ処理は Active Job + SolidQueue で構成する。定期ジョブは `config/recurring.yml`（Fugit 構文）。時刻を指定するジョブは時刻帯（`Asia/Tokyo`）を明記する。省くと Rails の `config.time_zone`（未設定 = UTC）で解釈される。
 
 ```yaml
 # config/recurring.yml
 production:
   daily_attendance_batch:        # 前日積み上げ・退勤漏れ・無打刻/欠勤候補・通知配信
     class: DailyAttendanceJob
-    schedule: "at 2am every day"
+    schedule: "at 2am every day Asia/Tokyo"
   notification_dispatch:         # 抑制解除分の配信
     class: NotificationDispatchJob
     schedule: every hour
   weekly_attendance_batch:       # 残業アラート(45h)・滞留・有給5日・各種リマインダ
     class: WeeklyAttendanceJob
-    schedule: "at 3am on monday"
+    schedule: "at 3am on monday Asia/Tokyo"
   monthly_compliance_batch:      # 36協定(年/複数月平均)・HWR未打刻・繰越・アーカイブ
     class: MonthlyComplianceJob
-    schedule: "at 4am on day-of-month 1"
+    schedule: "0 4 1 * * Asia/Tokyo"          # 毎月 1 日 4 時
 ```
 
 > **テナント反復は必須（§3.6・最重要）:** 定期ジョブはリクエストが無く `current_tenant = nil`。**各ジョブは「ディスパッチャ → テナント別子ジョブ」構造**にする: `Organization.active.find_each { |org| 子Job.perform_later(org.id) }`（`Organization` はスコープ外で列挙）→ 子ジョブ内で `ActsAsTenant.with_tenant(org) { ... }`。ラップを忘れて `find_each` すると**全テナント横断**になり集計・通知が他社データを混入する。`require_tenant = true` でラップ漏れを例外検出する。

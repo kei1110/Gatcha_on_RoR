@@ -18,4 +18,5 @@ production:
     schedule: every hour
   daily_attendance:
     class: DailyAttendanceJob
-    schedule: "at 2am every day"
+    # 時刻帯は必ず明記する（省くと config.time_zone = UTC の 2 時、つまり日本時間 11 時に動く）
+    schedule: "at 2am every day Asia/Tokyo"

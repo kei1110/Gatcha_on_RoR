@@ -424,6 +424,13 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 - **fallback**: `connects_to` を外し SolidQueue テーブルを primary DB に置く方式も可（ENV 毎の接続分離は不要）
 - verified: Rails 8.1 / SolidQueue / Ruby 4.0.2 / 2026-06-21（3-2 Task 15 で実踏。`db:prepare` が `db/queue_schema.rb` を自動ロード・rspec 975/0 確認）
 
+### `recurring.yml` の時刻は時刻帯を書かないと UTC で解釈される
+
+- **WHAT**: `schedule: "at 2am every day"` の日次バッチが、日本時間の 2 時でなく 11 時に動く設定になっていた。テストでは気付けない
+- **WHY**: SolidQueue は 1.5 から、時刻帯の無い指定を `config.time_zone`（本アプリは未設定 = UTC）で解釈する。1.4 以前は OS の時刻帯だったため、JST の Mac では 2 時、UTC のコンテナでは 11 時と環境で変わっていた
+- **HOW**: 時刻を指定する定期ジョブは `"at 2am every day Asia/Tokyo"` のように時刻帯を明記する。`spec/config/recurring_spec.rb` が明記漏れを検出する
+- verified: SolidQueue 1.4.0 / 1.7.2・Rails 8.1.4.1 / 2026-12-27（両版の次回実行時刻を OS の時刻帯 2 通りで比較）
+
 ### rspec 後の `db/queue_schema.rb` は「内容差なしの mtime ノイズ」（`git add` しない）
 
 - **WHAT**: rspec 走行後に `git status` が `db/queue_schema.rb` を modified と**散発的に**表示するが、`git diff` は **0 行**（内容は `version: 1` で安定）。「schema を変えたか？」と誤認して `git add` すると無関係差分をコミットに混ぜる
