@@ -52,7 +52,9 @@ module ClockChangeRequests
         event_type: :clock_change_withdrawn, event_date: record.work_date,
         previous_clock_in: before["clock_in"], new_clock_in: record.clock_in,
         previous_clock_out: before["clock_out"], new_clock_out: record.clock_out,
-        previous_status: before["status"], new_status: record.status,
+        # AttendanceHistory の status 列は enum 宣言の無い素の integer。文字列のままだと 0(working) に化ける
+        previous_status: AttendanceRecord.statuses[before["status"]],
+        new_status: AttendanceRecord.statuses[record.status],
         previous_is_late: before["is_late"], new_is_late: record.is_late,
         previous_late_minutes: before["late_minutes"], new_late_minutes: record.late_minutes,
         previous_is_early_leave: before["is_early_leave"], new_is_early_leave: record.is_early_leave,
