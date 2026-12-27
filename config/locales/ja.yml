@@ -98,6 +98,12 @@ ja:
           submitted: 提出済
           finalized: 確定
           deferred: 差戻し
+    errors:
+      messages:
+        # gem の同梱訳は英語だけ。独自検証（「同一組織」）と spec で区別できる文言にする
+        acts_as_tenant:
+          tenant_mismatch: が現在の組織と一致しません
+          association_invalid: が現在の組織に見つかりません
   leave_types:
     system_types:
       annual: 有給休暇

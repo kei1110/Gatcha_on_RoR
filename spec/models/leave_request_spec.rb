@@ -100,6 +100,7 @@ RSpec.describe LeaveRequest do
       r = build(:leave_request)
       r.leave_type = outsider
       expect(r).to be_invalid
+      expect(r.errors[:leave_type]).to include("は同一組織でなければなりません")
     end
 
     it "DB 最終防衛: validate:false の越境 requester_id は FK 違反" do

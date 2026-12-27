@@ -29,7 +29,7 @@ description: 本リポジトリのテナント文脈規約に沿った RSpec（m
 
 4b. **model 検証（fail-closed）**: 他 org の id を代入 → invalid。**判別性に注意**（機序の詳細は `docs/RAILS_GOTCHAS.md`「必須 `belongs_to` の同一組織 validator は presence と二重発火」）:
    - **必須 belongs_to では `be_invalid` は非 discriminating** — acts_as_tenant が他 org id を `nil` ロードし presence だけで invalid になるため、validator を消しても緑。必須参照は **4a（DB 層）が検証可能な防衛線**。
-   - **optional belongs_to のみ model 検証が load-bearing** — nil ロードは presence を通り custom validator だけが他テナントを弾くので、model `be_invalid` が discriminating。
+   - **optional belongs_to でも `be_invalid` だけでは非 discriminating** — acts_as_tenant 2.x は任意の関連も検証し、`x_id` 側にエラーを足す。custom validator の文言まで assert する。
 
 ```ruby
 # 必須参照（target_user）— DB 複合 FK が discriminating な防衛線（4a）
@@ -42,10 +42,12 @@ it "他テナントの target_user は DB 複合 FK で拒否（validate:false �
   }.to raise_error(ActiveRecord::InvalidForeignKey)
 end
 
-# optional 参照（subject_user）— model 検証が唯一の砦＝判別的（4b）
-it "他テナントの subject_user はモデル検証で無効（optional ゆえ validator が load-bearing）" do
+# optional 参照（subject_user）— 文言まで見て custom validator を判別する（4b）
+it "他テナントの subject_user はモデル検証で無効" do
   foreign = ActsAsTenant.with_tenant(create(:organization)) { create(:user) }
-  expect(build(:notification, subject_user_id: foreign.id)).to be_invalid
+  n = build(:notification, subject_user_id: foreign.id)
+  expect(n).to be_invalid
+  expect(n.errors[:subject_user]).to include("は同一組織でなければなりません")
 end
 ```
 

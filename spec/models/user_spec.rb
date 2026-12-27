@@ -76,8 +76,8 @@ RSpec.describe User, type: :model do
       foreign_boss = ActsAsTenant.with_tenant(other_org) { create(:user, :manager_role) }
       user = build(:user, manager_id: foreign_boss.id)
       expect(user).not_to be_valid
-      # 属性まで assert — 偶然の別エラーで赤くなる「素通り」を防ぐ
-      expect(user.errors[:manager_id]).to be_present
+      # 文言まで assert — acts_as_tenant 2.x も同じ属性にエラーを足すため、属性だけでは独自検証を判別できない
+      expect(user.errors[:manager_id]).to include("は同一組織のユーザーである必要があります")
     end
 
     it "is enforced by composite FK even when validation is bypassed" do
