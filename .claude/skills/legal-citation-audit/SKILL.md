@@ -24,7 +24,7 @@ SPEC・コードの法令引用を、`jp-labor-evidence` MCP（法令原典・�
 各引用について `jp-labor-evidence` MCP で:
 - `get_article` / `resolve_law` で条文原文を取得し、SPEC の記述（条番号・要件・数値）と突合
 - `get_evidence_bundle` でソース URL・監査メタデータを取得し、報告に添付
-- 通達依存の解釈（有給 5 日義務の「繰越含む 10 日」判定など・§8.6）は `search_mhlw_tsutatsu` で裏取り
+- 通達依存の解釈（繰越年休の取得を有給 5 日義務の充足に算入できるかなど・§8.6）は `search_mhlw_tsutatsu` で裏取り
 - `diff_revision` で改正（2027–2028 施行予定の勤務間インターバル義務化・連続勤務上限）の現行 / 将来を確認
 
 ### Phase 2: 報告
