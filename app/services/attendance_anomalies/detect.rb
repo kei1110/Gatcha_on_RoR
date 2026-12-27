@@ -17,7 +17,7 @@ module AttendanceAnomalies
     end
 
     def call
-      raise ActsAsTenant::Errors::NoTenant, "Detect は with_tenant 内で呼ぶこと（§3.6）" if @org.nil?
+      raise ActsAsTenant::Errors::NoTenantSet, "Detect は with_tenant 内で呼ぶこと（§3.6）" if @org.nil?
 
       detect_prev_day
       process_candidates
