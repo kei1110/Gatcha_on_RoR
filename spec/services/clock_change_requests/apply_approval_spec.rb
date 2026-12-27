@@ -46,6 +46,13 @@ RSpec.describe ClockChangeRequests::ApplyApproval do
                                  previous_is_late: true, new_is_late: false)
   end
 
+  it "履歴の前後 status は AttendanceRecord の enum 整数で残る（文字列のままだと 0 に化ける）" do
+    apply(ccr(change_type: :clock_in, new_clock_in: Time.utc(2026, 6, 1, 0)))
+    clocked_out = AttendanceRecord.statuses[:clocked_out]
+    expect(AttendanceHistory.find_by(event_type: :clock_change_approved))
+      .to have_attributes(previous_status: clocked_out, new_status: clocked_out)
+  end
+
   it "status は不変（clocked_out のまま）" do
     apply(ccr(change_type: :clock_in, new_clock_in: Time.utc(2026, 6, 1, 0)))
     expect(record.reload.status).to eq("clocked_out")

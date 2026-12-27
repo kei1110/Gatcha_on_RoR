@@ -59,6 +59,13 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 - **HOW**: `enum :role, {...}, validate: true`（Rails 7.1+）で通常のバリデーションエラー（422）に変える。permit している enum カラムには必須
 - verified: Rails 8.1.3 / 2026-06-11
 
+### enum の文字列を「enum 宣言の無い integer 列」へ渡すと黙って 0 になる
+
+- **WHAT**: 打刻変更の承認・撤回が `AttendanceHistory.create!(new_status: record.status)` と書いており、履歴の前後 status が実際の値によらず常に 0（working）で保存されていた。例外も検証エラーも出ない
+- **WHY**: `record.status` は `"clocked_out"` のような文字列を返す。`AttendanceHistory` の `previous_status` / `new_status` には enum 宣言が無いため、Integer 型の cast（`to_i`）で 0 になる。追記専用テーブルなので誤った行は後から UPDATE できない
+- **HOW**: 別モデルの enum 値を写すときは `AttendanceRecord.statuses[record.status]` で整数化する（`Clockings.record_history` と同じ idiom）。履歴の spec は時刻だけでなく status も、**0 以外の値で**検証する（working のままだと偽の緑になる）
+- verified: Rails 8.1.3.1 / 2026-12-27
+
 ### enum 値名が AR/モデルのメソッドと衝突するとクラスロード時 `ArgumentError`（`none` 等）
 
 - **WHAT**: `enum :half_day_type, { none: 0, ... }` は値ごとのスコープ/述語生成時に `none` を作ろうとし、`ActiveRecord::Base.none`（空リレーション）と衝突してクラスロード時に `ArgumentError`（"this will generate a class method 'none', which is already defined by Active Record"）で落ちる

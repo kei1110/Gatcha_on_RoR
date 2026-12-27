@@ -37,4 +37,11 @@ RSpec.describe ClockChangeRequests::Withdraw do
     expect(h.previous_clock_out).to eq(new_out)
     expect(h.new_clock_out).to eq(orig_out)
   end
+
+  it "履歴の前後 status は AttendanceRecord の enum 整数で残る（文字列のままだと 0 に化ける）" do
+    withdraw
+    clocked_out = AttendanceRecord.statuses[:clocked_out]
+    expect(AttendanceHistory.find_by(event_type: :clock_change_withdrawn))
+      .to have_attributes(previous_status: clocked_out, new_status: clocked_out)
+  end
 end
