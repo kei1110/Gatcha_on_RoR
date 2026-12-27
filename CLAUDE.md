@@ -14,7 +14,7 @@ Salesforce 2GP 勤怠パッケージ「Gatcha」を **Ruby on Rails 8 マルチ�
 8. **マージ前レビュアーは下記「レビュアー起動トリガー表」×実際の git diff から都度導出する** — 設計書のレビュアー表を転記しない（実際の diff とずれ、必要なレビュアーが起動しないことがある）
 
 ## ドキュメント地図（SSOT）
-- [docs/SPEC.md](docs/SPEC.md) — 仕様の single source of truth（§0〜§16・多視点レビュー反映・原典照合済み・SF 知識なしで自立）
+- [docs/SPEC.md](docs/SPEC.md) — 仕様の single source of truth（§0〜§16・多視点レビュー反映・原典照合済み・SF 知識なしで自立）。コードの置き場所は §2.3
 - [docs/ROADMAP.md](docs/ROADMAP.md) — 進行管理の SSOT（フェーズ→スライス分解・現在地・1 スライス = 1 PR）
 - [docs/RAILS_GOTCHAS.md](docs/RAILS_GOTCHAS.md) — 実際に踏んだ/仕留めた罠台帳（WHAT/WHY/HOW・verified 日付き）。**計画とレビューのプロンプトに注入し、新しい罠は修正と同じ PR で追記**
 - [docs/DEVELOPMENT_WORKFLOW.md](docs/DEVELOPMENT_WORKFLOW.md) — スライス実行体制の規約（役割分担・haiku 転写・レビュー実挙動検証義務など。0b-5/1-1 で実測検証済み）
@@ -28,7 +28,7 @@ Rails 8 / PostgreSQL 18 / Hotwire(Turbo+Stimulus)+ViewComponent / Devise / acts_
 
 ## 環境（整備済み）
 - **Ruby:** `.ruby-version` にピン（これを読む版管理ツールで導入する。現在は mise）
-- **Postgres:** 18（`brew services` 常駐）。DB `gatcha_development` / `gatcha_test` 作成済み。psql は keg-only → `/opt/homebrew/opt/postgresql@18/bin`
+- **Postgres:** 18（`brew services` 常駐）。DB `gatcha_development` / `gatcha_development_queue`（SolidQueue 用）/ `gatcha_test` 作成済み。psql は keg-only → `/opt/homebrew/opt/postgresql@18/bin`
 - **MCP:** 構成は `.mcp.json`、設定・有効化手順は docs/MCP_SETUP.md
 
 > **バージョン記法（drift 防止）:** 現行 Ruby 版は `.ruby-version` が SSOT。prose/docs に数字をベタ書きせずファイルを指す（CI の `setup-ruby` も無記述で追従・Dockerfile ARG だけは build 用 literal で同期コメント付き）。過去の移行記録（PR #27 の 3.3.11 → 4.0.2 等・凍結事実）は数字可。
@@ -36,9 +36,11 @@ Rails 8 / PostgreSQL 18 / Hotwire(Turbo+Stimulus)+ViewComponent / Devise / acts_
 ## よく使うコマンド
 
 ```bash
+bin/dev                                             # サーバー + Tailwind の監視（ジョブは別に bin/jobs）
 bundle exec rspec [path]                            # テスト（引数なし = 全件）
 bundle exec rubocop --force-exclusion <files>       # lint（鉄則 2。全体走査は引数なしで可）
 bin/brakeman --no-pager                             # セキュリティ静的解析（app/ に触れたら必須）
+bin/ci                                              # 注意: rspec を含まない。push 前の検証は /preflight を使う
 bin/rails generate migration XxxYyy                 # migration は生成 → body 差し替え（/create-migration の idiom で）
 bin/rails db:migrate && bin/rails db:test:prepare   # db:test:prepare を忘れると test DB 不整合で spec が落ちる
 bin/rails console                                   # 起動後まず鉄則 3 のテナント設定を実行
@@ -54,7 +56,7 @@ bin/rails console                                   # 起動後まず鉄則 3 �
 
 | 触れた面（diff で判定） | 必須アクション（merge 前） |
 |---|---|
-| app/models / app/jobs / db/migrate / Devise・テナント解決まわりの config | `tenant-isolation-reviewer`（§3.6） |
+| app/models / app/jobs / db/migrate / Devise・テナント解決まわりの config / Gemfile.lock の acts_as_tenant・devise の版 | `tenant-isolation-reviewer`（§3.6） |
 | app/calculators / compliance / OrganizationSetting / 残業・割増・36 協定・有給・産業医面談 | `labor-law-compliance-reviewer`（§8）+ `/legal-citation-audit` |
 | 状態 enum の追加・変更 / Approvable / ApprovalAssignment / ApplyApproval / AASM / 撤回・締め | `approval-engine-reviewer`（§7・§13・副作用 atomicity） |
 | フェーズ完了時・リリース候補 merge 前 | `/spec-check`（SPEC ↔ 実装の乖離） |
@@ -71,6 +73,7 @@ bin/rails console                                   # 起動後まず鉄則 3 �
 > 挙動上の禁止則は冒頭「鉄則」に集約済み。ここは環境まわりの罠のみ。実装・テストの罠台帳は docs/RAILS_GOTCHAS.md。
 
 - **OpenSSL:** Ruby の導入に openssl 向けの特別な設定は要らない。openssl エラーが出たら `docs/superpowers/plans/2026-06-14-ruby-4-0-2-upgrade.md` の回避策を参照
+- **Ruby 更新後の古いシェル:** 更新前から開いている Claude Code は旧 Ruby を指し続け、`bundle` が gem 不足で落ち、rails MCP も起動しない。再起動するか、コマンドの前に `eval "$(mise env -s bash)"` を実行する（MCP は再起動が必要）
 - **rails MCP:** `rails-mcp-server` は版管理ツール経由で起動し、cwd の `.ruby-version` で Ruby を解決 → プロジェクト直下で起動されること。**Ruby アップグレード時は新 Ruby へ `gem install rails-mcp-server` で入れ直す**（Bundler 管理外の実行系ツールゆえ bundle では追従しない。怠ると `/mcp` が `Failed to reconnect: -32000` で死ぬ。詳細は docs/RAILS_GOTCHAS.md「Ruby / ツールチェーン」）
 
 ## ワークフロー
