@@ -395,7 +395,7 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 
 - **WHAT**: サブエージェントのレビュアーに「テストの判別性を確認せよ（ガードを削除したら実際に落ちるか）」と指示すると、全ツールを持つ汎用エージェントは素直に **mutation testing**（実装を壊して spec を回す）を始める。共有チェックアウトで走ると、並行する implementer が「File has been modified since read」でブロックされ、レビュアーが途中終了すればプロダクションコードが壊れたまま残る。実例: `guard_actor_same_organization!` の中身が `# MUTATION-TEST: disabled` に一時置換された状態を、別 implementer が検出して報告した
 - **WHY**: dispatch prompt に「コードは変更しないこと」と書いても、`general-purpose` エージェントは `Edit`/`Write`/`Bash` を持つ。「判別性を確認せよ」という要求と「編集するな」という制約が矛盾するため、前者が優先される。SDD は 1 つのワークツリーを implementer とレビュアーで共有するため、レビュアーの一時的な編集が他者の作業と衝突する
-- **HOW**: ①レビュアーに判別性の**実証**を求めるなら `isolation: "worktree"` で隔離する ②あるいは「編集も rspec 実行も禁止・判別性は静的読解で論証せよ」と明示的に禁じる（実測より確度は落ちるが安全）③implementer 側には「衝突を検出したら上書きせず即報告せよ」と指示しておく（本件はこれが機能して実害ゼロで済んだ）
+- **HOW**: ①レビュアーに判別性の**実証**を求めるなら `isolation: "worktree"` で隔離する（`config/database.yml` の DB 名は固定で、worktree を分けても `gatcha_test` は共有される。`DATABASE_URL` で専用 DB も割り当てる） ②あるいは「編集も rspec 実行も禁止・判別性は静的読解で論証せよ」と明示的に禁じる（実測より確度は落ちるが安全）③implementer 側には「衝突を検出したら上書きせず即報告せよ」と指示しておく（本件はこれが機能して実害ゼロで済んだ）
 - verified: 2026-07-09（4-2c-2 の R3/R4 で実踏。mutation 自体は 4 つの kill を実証して有用だったが、走らせた場所が誤りだった）
 
 ---
