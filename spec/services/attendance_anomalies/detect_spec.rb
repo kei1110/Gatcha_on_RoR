@@ -18,6 +18,12 @@ RSpec.describe AttendanceAnomalies::Detect, type: :service do
     Notification.where(target_user: user, source_type:)
   end
 
+  it "テナント未設定で呼ぶと、理由の分かる NoTenantSet で止まる" do
+    ActsAsTenant.test_tenant = nil
+    expect { described_class.call(date: Date.new(2026, 5, 1)) }
+      .to raise_error(ActsAsTenant::Errors::NoTenantSet, /with_tenant 内で呼ぶこと/)
+  end
+
   describe "#call pass 1: 前日検知" do
     let(:prev_day) { Date.new(2026, 5, 1) }
 
