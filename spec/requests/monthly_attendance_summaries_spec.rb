@@ -17,6 +17,29 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
     expect(summary.reload).to be_submitted
   end
 
+  # 行を factory で作ると「行が無くて提出に進めない」欠落を検出できないため、日次バッチから通す
+  it "日次バッチが作った行から、初めての締めを提出できる" do
+    work_date = ActsAsTenant.with_tenant(org) { org.today.prev_day }
+    ActsAsTenant.with_tenant(org) { create(:attendance_record, :done, user:, work_date:) }
+    DailyAttendanceTenantJob.perform_now(org.id)
+
+    get monthly_attendance_summaries_path, headers: host_headers
+    path = response.body[%r{/monthly_attendance_summaries/\d+}]
+    expect(path).to be_present
+
+    get path, headers: host_headers
+    expect(response.body).to include("#{path}/submit")
+    patch "#{path}/submit", headers: host_headers
+    expect(ActsAsTenant.with_tenant(org) { MonthlyAttendanceSummary.sole }).to be_submitted
+  end
+
+  it "未提出の締めは、0 の集計値ではなく提出時に集計する旨を出す" do
+    summary = ActsAsTenant.with_tenant(org) { create(:monthly_attendance_summary, user:) }
+    get monthly_attendance_summary_path(summary), headers: host_headers
+    expect(response.body).to include("提出時に集計します")
+    expect(response.body).not_to include("総労働時間")
+  end
+
   it "scope 外の summary は 404（IDOR）" do
     other = ActsAsTenant.with_tenant(org) { create(:monthly_attendance_summary, user: create(:user)) }
     patch submit_monthly_attendance_summary_path(other), headers: host_headers
@@ -95,8 +118,8 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
         sub = ActsAsTenant.with_tenant(org) { create(:user, manager:, employee_code: "E777") }
         outsider = ActsAsTenant.with_tenant(org) { create(:user, employee_code: "E999") }
         ActsAsTenant.with_tenant(org) do
-          create(:monthly_attendance_summary, user: sub, year_month: "2026-03")
-          create(:monthly_attendance_summary, user: outsider, year_month: "2026-03")
+          create(:monthly_attendance_summary, user: sub, year_month: "2026-03", status: :submitted)
+          create(:monthly_attendance_summary, user: outsider, year_month: "2026-03", status: :submitted)
         end
         sign_in manager
         get summary_csv_monthly_attendance_summaries_path, params: { year_month: "2026-03" }, headers: host_headers
@@ -110,12 +133,24 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
       it "hr_admin は全社員" do
         admin = ActsAsTenant.with_tenant(org) { create(:user, :hr_admin) }
         ActsAsTenant.with_tenant(org) do
-          create(:monthly_attendance_summary, user: create(:user, employee_code: "E001"), year_month: "2026-03")
-          create(:monthly_attendance_summary, user: create(:user, employee_code: "E002"), year_month: "2026-03")
+          create(:monthly_attendance_summary, user: create(:user, employee_code: "E001"), year_month: "2026-03", status: :submitted)
+          create(:monthly_attendance_summary, user: create(:user, employee_code: "E002"), year_month: "2026-03", status: :submitted)
         end
         sign_in admin
         get summary_csv_monthly_attendance_summaries_path, params: { year_month: "2026-03" }, headers: host_headers
         expect(response.body).to include("E001").and include("E002")
+      end
+
+      it "未提出（集計中）の行は、0 時間として出力しない" do
+        admin = ActsAsTenant.with_tenant(org) { create(:user, :hr_admin) }
+        ActsAsTenant.with_tenant(org) do
+          create(:monthly_attendance_summary, user: create(:user, employee_code: "E001"), year_month: "2026-03", status: :submitted)
+          create(:monthly_attendance_summary, user: create(:user, employee_code: "E002"), year_month: "2026-03")
+        end
+        sign_in admin
+        get summary_csv_monthly_attendance_summaries_path, params: { year_month: "2026-03" }, headers: host_headers
+        expect(response.body).to include("E001")
+        expect(response.body).not_to include("E002")
       end
 
       it "不正 year_month は 400" do

@@ -1185,7 +1185,7 @@ CCR 承認時、`original_clock_in/out` と現在の `AttendanceRecord` 値を�
 ```yaml
 # config/recurring.yml
 production:
-  daily_attendance_batch:        # 前日積み上げ・退勤漏れ・無打刻/欠勤候補・通知配信
+  daily_attendance_batch:        # 月次サマリ行の作成・退勤漏れ・無打刻/欠勤候補・通知配信
     class: DailyAttendanceJob
     schedule: "at 2am every day Asia/Tokyo"
   notification_dispatch:         # 抑制解除分の配信
@@ -1362,7 +1362,7 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-    [*] --> aggregating : 月初 or 初回打刻で自動作成
+    [*] --> aggregating : 日次バッチで自動作成（在籍者全員・当期分）
     aggregating --> submitted : 提出（社員・全件再集計）
     submitted --> finalized : 確定（管理者）
     submitted --> deferred : 差戻し（deferral_reason 必須）
@@ -1371,6 +1371,8 @@ stateDiagram-v2
 ```
 
 差戻しは「集計中（aggregating）」には戻さない（§6.6）。
+
+行の作成は `MonthlySummaries::OpenPeriod`（日次バッチ）が担い、前日を含む締め期間の行が無い在籍者に作る。集計値は提出時に計算するため、集計中の行は 0 のままである。画面には値を出さず、月次サマリ CSV（§6.4）からも除く。
 
 ### 13.5 オブジェクト間の連携（俯瞰）
 

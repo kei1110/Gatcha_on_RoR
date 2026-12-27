@@ -364,6 +364,11 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 
 ## テスト / 検証プロセス
 
+### 途中のレコードを factory で作る request spec は「そこへ至る入口が無い」ことを検出できない（verified 2026-12-28）
+- **WHAT**: 締め提出の spec は `create(:monthly_attendance_summary)` から始まるため、アプリ内にその行を作る経路が無くても緑だった。実際には、初めての締めを誰も提出できなかった。
+- **WHY**: factory は本来アプリが作るはずの前提を代わりに満たす。行を作る処理を後続スライスへ申し送ると、申し送り先で落ちても赤くならない。
+- **HOW**: 動線ごとに 1 例は、行を作る処理（ジョブ・サービス）から画面のリンクをたどって最後まで通す。あわせて、行を増やす変更では、行の有無を「処理済み」の目印にしている箇所（CSV・一覧）が無いかを調べる。
+
 ### bin/brakeman は `--ensure-latest` 注入 — 新版リリースで突然 exit 5
 
 - **WHAT**: コード無変更でも brakeman の新版が出た瞬間から `bin/brakeman` が「not the latest version」で非ゼロ終了し、local も CI（security ジョブ）も落ちる
