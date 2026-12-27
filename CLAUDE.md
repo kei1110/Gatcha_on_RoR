@@ -4,7 +4,7 @@ Salesforce 2GP 勤怠パッケージ「Gatcha」を **Ruby on Rails 8 マルチ�
 
 ## 鉄則（どのモデル・どのセッションでも遵守）
 
-1. **db/schema.rb と Gemfile.lock を手で編集しない** — 必ず migration / bundle 経由（フックが止めるが、サブエージェントはフックをすり抜けるため指示でも守る）
+1. **db/schema.rb と Gemfile.lock を手で編集しない** — 必ず migration / bundle 経由（フックは Edit / Write しか見ず、Bash 経由の書き換えは止まらないため指示でも守る）
 2. **rubocop へのファイル渡しは `--force-exclusion` ＋ xargs 経由** — `--force-exclusion` を省くと .rubocop.yml の Exclude が無視され db/schema.rb 等で偽 FAIL（0b-3）。**zsh は `cmd $FILES` を単語分割しない**ため変数展開で渡すと「0 files inspected, no offenses」と偽の緑を返す。`git diff --name-only main...HEAD | grep '\.rb$' | xargs bundle exec rubocop --force-exclusion` とし、`Inspecting N files` の N を必ず確認する
 3. **スコープ付きモデルに触れる前にテナント文脈を確立する** — console/rake は `ActsAsTenant.current_tenant = Organization.find_by!(subdomain: "acme")`、ジョブ・service・seed は `ActsAsTenant.with_tenant(org) { ... }`（`require_tenant = true`。`NoTenantSet` は正しい挙動 — ガードを緩めず利用側を直す）
 4. **ユーザー参照・マスタ参照の FK は複合 FK `[organization_id, xxx_id] → table(organization_id, id)`** — 単純 FK（`→ users(id)`）はテナント越境を DB が素通しする（§3.6・型は `/create-migration`）。ただし **`with_tenant(信頼できない record.organization)` で自己ラップする書き込み service では複合 FK も model 検証も無力**（昇格プリミティブであって境界ではない）。昇格前に actor↔target の `organization_id` 一致を独立に検証すること（docs/RAILS_GOTCHAS.md）
@@ -27,7 +27,7 @@ Salesforce 2GP 勤怠パッケージ「Gatcha」を **Ruby on Rails 8 マルチ�
 Rails 8 / PostgreSQL 18 / Hotwire(Turbo+Stimulus)+ViewComponent / Devise / acts_as_tenant（行レベル）/ Pundit / SolidQueue(recurring) / SolidCable / AASM。Ruby は `.ruby-version` にピン。
 
 ## 環境（整備済み）
-- **Ruby:** `.ruby-version` にピン（rbenv。PR #27/#28 で 3.3.11 → 4.0.2 に直行アップグレード済み）
+- **Ruby:** `.ruby-version` にピン（これを読む版管理ツールで導入する。現在は mise）
 - **Postgres:** 18（`brew services` 常駐）。DB `gatcha_development` / `gatcha_test` 作成済み。psql は keg-only → `/opt/homebrew/opt/postgresql@18/bin`
 - **MCP:** 構成は `.mcp.json`、設定・有効化手順は docs/MCP_SETUP.md
 
@@ -71,12 +71,12 @@ bin/rails console                                   # 起動後まず鉄則 3 �
 > 挙動上の禁止則は冒頭「鉄則」に集約済み。ここは環境まわりの罠のみ。実装・テストの罠台帳は docs/RAILS_GOTCHAS.md。
 
 - **OpenSSL:** Ruby の導入に openssl 向けの特別な設定は要らない。openssl エラーが出たら `docs/superpowers/plans/2026-06-14-ruby-4-0-2-upgrade.md` の回避策を参照
-- **rails MCP:** `rails-mcp-server`（rbenv shim）は cwd の `.ruby-version` で Ruby を解決 → プロジェクト直下で起動されること。**Ruby アップグレード時は新 Ruby へ `gem install rails-mcp-server` で入れ直す**（Bundler 管理外の実行系ツールゆえ bundle では追従しない。怠ると `/mcp` が `Failed to reconnect: -32000` で死ぬ。詳細は docs/RAILS_GOTCHAS.md「Ruby / ツールチェーン」）
+- **rails MCP:** `rails-mcp-server` は版管理ツール経由で起動し、cwd の `.ruby-version` で Ruby を解決 → プロジェクト直下で起動されること。**Ruby アップグレード時は新 Ruby へ `gem install rails-mcp-server` で入れ直す**（Bundler 管理外の実行系ツールゆえ bundle では追従しない。怠ると `/mcp` が `Failed to reconnect: -32000` で死ぬ。詳細は docs/RAILS_GOTCHAS.md「Ruby / ツールチェーン」）
 
 ## ワークフロー
 実装は SPEC §15 のフェーズを docs/ROADMAP.md のスライス（1 スライス = 1 ブランチ = 1 PR・squash マージ）で進める。各スライスは brainstorm →（大物は specs/ に設計 + 多視点レビュー）→ writing-plans → 実装 → `/preflight` → PR。**PR に ROADMAP の該当行更新（チェック + PR 番号）を含めてからマージ**。設計・計画は docs/superpowers/{specs,plans}/ に日付付きで蓄積。現在地と次の一歩は ROADMAP が正。
 
-**サブエージェント運用の 4 か条**（フックはサブエージェントをすり抜けるため指示で補う）:
+**サブエージェント運用の 4 か条**（フックはサブエージェント内でも効くが、Edit / Write 以外の書き換えやテスト実行は見ないため指示で補う）:
 1. ステップ完了ごとに**即コミット**（セッション上限による中断でもステージ未満の状態を残さない）
 2. 探索で触ったが不要だった編集は **revert してから報告**（デバッグ痕を成果に混ぜない）
 3. 完了条件に検証コマンドを明記 — `bundle exec rspec`・`bundle exec rubocop`、app/ に触れたら `bin/brakeman --no-pager` も

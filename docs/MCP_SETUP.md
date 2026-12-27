@@ -26,7 +26,7 @@
 整備済みの構成（再現手順を兼ねた記録）:
 
 ```bash
-# Ruby（rbenv・.ruby-version でリポジトリに固定済み）
+# Ruby は .ruby-version でリポジトリに固定（例: mise install）
 gem install rails-mcp-server        # 1.5.1 導入済み
 
 # ~/.config/rails-mcp/projects.yml（登録済み）:
@@ -34,7 +34,7 @@ gem install rails-mcp-server        # 1.5.1 導入済み
 ```
 
 - `.mcp.json` の `rails` は `rails-mcp-server`（STDIO）を起動する
-- **Gotcha:** `rails-mcp-server` は rbenv shim ゆえ **cwd の `.ruby-version` で Ruby を解決**する → Claude Code をプロジェクト直下で起動すること（他所から起動すると ruby 2.7.2 に落ちて失敗）
+- **Gotcha:** `rails-mcp-server` は版管理ツール（現在は mise）経由で起動し、**cwd の `.ruby-version` で Ruby を解決**する → Claude Code をプロジェクト直下で起動すること（他所から起動すると別の Ruby が選ばれて失敗する）
 - 複数プロジェクト登録時は `switch_project` ツールで切替
 
 ## ③ postgres — @modelcontextprotocol/server-postgres（公式・読み取り中心）
