@@ -403,7 +403,7 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 ## メタ原則
 
 - **レビューは書いた場所の近くに置く**: 設計レビューは設計の虫しか取れない。計画にコードを書くなら計画コードにレビューを、環境の虫（brakeman・CI）は各タスクの完了条件に
-- **サブエージェントはフックをすり抜ける**: PostToolUse の自動整形・検証はサブエージェント内では保証されない。ディスパッチ指示に検証コマンド（rspec / rubocop / 必要なら brakeman）を完了条件として明記する（SF 版 lint-test-strategy の教訓と同一）
+- **フックだけに頼らない**: 編集系フックはサブエージェント内でも発火する（2026-12-27 実測: `block-schema-edit` の中断と `check-tenant-scope` の警告を確認）。ただし対象は Edit / Write だけで、Bash 経由の書き換えやテストの失敗は検知しない。ディスパッチ指示に検証コマンド（rspec / rubocop / 必要なら brakeman）を完了条件として明記する（SF 版 lint-test-strategy の教訓と同一）
 - 新しい罠を踏んだら / 仕留めたら、**修正 PR と同じブランチで本書に 1 項目追記**する
 
 ---
@@ -454,5 +454,5 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 
 - **WHAT**: `.ruby-version` を 3.3.11 → 4.0.2 に上げた後、`/mcp` で rails サーバーだけ `Failed to reconnect to rails: -32000`。jp-labor-evidence・postgres（npx）と sentry（http）は無事
 - **WHY**: `.mcp.json` の rails は `rails-mcp-server`（引数・env なし）を起動し、その実体は rbenv shim。shim は cwd の `.ruby-version` で Ruby を解決するため、版を上げた瞬間 gem の入った 3.3.11 でなく 4.0.2 を見にいく。gem は旧 Ruby にしか無いので shim が `command not found` で即 exit → MCP の stdio ハンドシェイク不成立 → JSON-RPC の implementation-defined server error `-32000`（「相手プロセスが即死」の意）。`which rails-mcp-server` は shim パスを返すので一見存在するように見え、`rbenv which`（実体解決）まで踏まないと露見しない。Gemfile/bundle 管理下の gem は Ruby を上げても `bundle install` で追従するが、**`gem install` で直に入れた実行系ツールは bundle の外**ゆえ手動の再インストールが要る（rails MCP に固有の盲点）
-- **HOW**: Ruby アップグレード PR では Bundler 管理外で `gem install` した実行系ツールを新 Ruby へ入れ直す。rails MCP は**プロジェクト直下**（`.ruby-version` が効く場所）で `gem install rails-mcp-server`。検証は ① `rbenv which rails-mcp-server` が新 Ruby の path を返す ② `initialize` リクエストを stdin に流して正常な JSON-RPC レスポンス（`serverInfo`）が返る、の 2 点。修正後は Claude Code の MCP 再接続（`/mcp` reconnect か再起動）が必要 — 既存セッションの失敗状態は自動回復しない
+- **HOW**: Ruby アップグレード PR では Bundler 管理外で `gem install` した実行系ツールを新 Ruby へ入れ直す。rails MCP は**プロジェクト直下**（`.ruby-version` が効く場所）で `gem install rails-mcp-server`。検証は ① `mise which rails-mcp-server`（rbenv なら `rbenv which`）が新 Ruby の path を返す ② `initialize` リクエストを stdin に流して正常な JSON-RPC レスポンス（`serverInfo`）が返る、の 2 点。修正後は Claude Code の MCP 再接続（`/mcp` reconnect か再起動）が必要 — 既存セッションの失敗状態は自動回復しない
 - verified: rails-mcp-server 1.5.1 / fast-mcp 1.6.0 / Ruby 4.0.2 / 2026-06-16（#27 の Ruby 移行で gem 再インストール漏れ・本セッションで診断。4.0.2 へ再 install し `rbenv which` 解決＋`initialize` 応答を実証）

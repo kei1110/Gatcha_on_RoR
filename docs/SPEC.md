@@ -821,7 +821,7 @@ start_date〜end_date の全日から除外:
 - 既存記録への出勤/退勤時刻変更（change_type: clock_in / clock_out / both）、欠勤日への新規打刻（new_entry）
 - 理由必須・テンプレートチップ表示
 - **承認時:** 競合チェック（§7.4）→ `AttendanceRecord` 時刻更新（or 新規）→ 実労働/残業/遅刻早退の再計算（§5）→ `AttendanceHistory`（clock_change_approved）記録
-- 撤回時は履歴参照で復元（§7.6）
+- 撤回時は申請に保存した変更前の打刻時刻（`original_*`）へ復元（§7.6）
 
 ### 6.4 月次勤怠レポート
 
@@ -1003,7 +1003,7 @@ CCR 承認時、`original_clock_in/out` と現在の `AttendanceRecord` 値を�
 - status も `leave_type_id` も既に一致する日は書き込まない（append-only の台帳に「起きていない貼り直し」の行を残さない）
 
 **生存申請が 2 件以上の日は現状維持**とする（所有者を一意に決められないため）。この場合 `AttendanceRecord` は撤回された申請の属性を保持し続け、残高だけが返却されるため、**§8.6 が過大（＝取得義務の充足を水増しする危険側）に振れ得る**。同一日の重複申請を許す点そのものと併せて別途の設計課題とし、v1 は受容する。
-**ClockChangeRequest 撤回の復元処理:** 履歴参照で打刻時刻を復元、各種再計算、`AttendanceHistory` 記録。
+**ClockChangeRequest 撤回の復元処理:** 現在の打刻時刻が承認で適用した値（`new_*`）と一致することを確認し（不一致なら競合エラーで撤回承認ごと取り消す）、申請に保存した `original_*` へ復元、各種再計算、`AttendanceHistory`（clock_change_withdrawn）記録。
 **制限:** submitted / finalized 月への撤回申請は §6.7 に従い制限。
 
 > **撤回却下（→approved 復帰）では承認副作用を再発火させない。** AASM の `after` 副作用は**イベント単位**に紐付け、`reject_withdrawal`（approved へ戻す）には副作用を付けない（残高二重加算・履歴二重記録の防止）。詳細は §13。

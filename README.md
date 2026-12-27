@@ -32,7 +32,7 @@ Salesforce 2GP 勤怠パッケージ「Gatcha」を Ruby on Rails 8 で再設計
 ## 開発環境のセットアップ
 
 ```bash
-# 前提: rbenv で Ruby を .ruby-version に固定
+# 前提: .ruby-version の Ruby（例: mise install）
 #       PostgreSQL 18（brew services start postgresql@18）
 #       psql は keg-only → PATH に /opt/homebrew/opt/postgresql@18/bin
 
