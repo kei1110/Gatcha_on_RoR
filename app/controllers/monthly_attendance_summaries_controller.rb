@@ -6,7 +6,7 @@ class MonthlyAttendanceSummariesController < ApplicationController
 
   def index
     authorize MonthlyAttendanceSummary
-    @summaries = policy_scope(MonthlyAttendanceSummary).order(year_month: :desc)
+    @summaries = policy_scope(MonthlyAttendanceSummary).includes(:user).order(year_month: :desc, user_id: :asc)
   end
 
   def show

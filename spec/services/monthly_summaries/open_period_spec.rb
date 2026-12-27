@@ -34,12 +34,24 @@ RSpec.describe MonthlySummaries::OpenPeriod, type: :model do
     expect(rows.size).to eq(1)
   end
 
-  it "退職者と他テナントの社員には作らない" do
-    ActsAsTenant.with_tenant(org) { create(:user, active: false) }
-    other = create(:organization)
-    ActsAsTenant.with_tenant(other) { create(:user) }
+  it "当期に勤怠のない退職者と、他テナントの社員には作らない" do
+    active = ActsAsTenant.with_tenant(org) do
+      retired = create(:user, active: false)
+      create(:attendance_record, :done, user: retired, work_date: Date.new(2026, 2, 28))
+      create(:user)
+    end
+    ActsAsTenant.with_tenant(create(:organization)) do
+      create(:attendance_record, :done, user: create(:user), work_date: Date.new(2026, 3, 1))
+    end
     open(Date.new(2026, 3, 10))
-    expect(ActsAsTenant.without_tenant { MonthlyAttendanceSummary.count }).to eq(0)
+    expect(ActsAsTenant.without_tenant { MonthlyAttendanceSummary.pluck(:user_id) }).to eq([ active.id ])
+  end
+
+  it "当期に勤怠のある退職者には作る" do
+    retired = ActsAsTenant.with_tenant(org) { create(:user, active: false) }
+    ActsAsTenant.with_tenant(org) { create(:attendance_record, :done, user: retired, work_date: Date.new(2026, 3, 1)) }
+    open(Date.new(2026, 3, 1))
+    expect(rows.map(&:user_id)).to eq([ retired.id ])
   end
 
   it "テナント未設定なら fail-closed で落ちる" do

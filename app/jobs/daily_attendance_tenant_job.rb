@@ -9,8 +9,11 @@ class DailyAttendanceTenantJob < ApplicationJob
 
     ActsAsTenant.with_tenant(org) do # §3.6 必須（リクエスト文脈なし）
       date = org.today.prev_day
-      AttendanceAnomalies::Detect.call(date:)
-      MonthlySummaries::OpenPeriod.call(date:)
+      begin
+        AttendanceAnomalies::Detect.call(date:)
+      ensure # 検知の失敗で締めの行が作られないと、その期を提出できなくなる
+        MonthlySummaries::OpenPeriod.call(date:)
+      end
     end
   end
 end

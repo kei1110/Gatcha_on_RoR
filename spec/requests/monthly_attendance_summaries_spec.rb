@@ -20,7 +20,7 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
   # 行を factory で作ると「行が無くて提出に進めない」欠落を検出できないため、日次バッチから通す
   it "日次バッチが作った行から、初めての締めを提出できる" do
     work_date = ActsAsTenant.with_tenant(org) { org.today.prev_day }
-    ActsAsTenant.with_tenant(org) { create(:attendance_record, :done, user:, work_date:) }
+    ActsAsTenant.with_tenant(org) { create(:attendance_record, :done, user:, work_date:, actual_work_hours: 8) }
     DailyAttendanceTenantJob.perform_now(org.id)
 
     get monthly_attendance_summaries_path, headers: host_headers
@@ -30,7 +30,32 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
     get path, headers: host_headers
     expect(response.body).to include("#{path}/submit")
     patch "#{path}/submit", headers: host_headers
-    expect(ActsAsTenant.with_tenant(org) { MonthlyAttendanceSummary.sole }).to be_submitted
+    expect(ActsAsTenant.with_tenant(org) { MonthlyAttendanceSummary.sole })
+      .to be_submitted.and(have_attributes(work_days: 1, total_work_hours: 8))
+    get path, headers: host_headers
+    expect(response.body).to include("総労働時間").and include("8.0")
+  end
+
+  it "一覧と詳細に、誰の締めかを出す（hr_admin は全員分が並ぶ）" do
+    admin = ActsAsTenant.with_tenant(org) { create(:user, :hr_admin) }
+    summary = ActsAsTenant.with_tenant(org) do
+      create(:monthly_attendance_summary, user: create(:user, name: "締め太郎", employee_code: "E123"))
+    end
+    sign_in admin
+    get monthly_attendance_summaries_path, headers: host_headers
+    expect(response.body).to include("締め太郎").and include("E123")
+    get monthly_attendance_summary_path(summary), headers: host_headers
+    expect(response.body).to include("締め太郎")
+  end
+
+  it "CSV の対象月の既定値は、集計中でない直近の月にする" do
+    ActsAsTenant.with_tenant(org) do
+      create(:monthly_attendance_summary, user:, year_month: "2026-02", status: :submitted)
+      create(:monthly_attendance_summary, user:, year_month: "2026-03")
+    end
+    get monthly_attendance_summaries_path, headers: host_headers
+    field = Nokogiri::HTML(response.body).at_css("input[name=year_month]")
+    expect(field["value"]).to eq("2026-02")
   end
 
   it "未提出の締めは、0 の集計値ではなく提出時に集計する旨を出す" do

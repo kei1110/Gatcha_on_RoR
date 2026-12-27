@@ -3,17 +3,19 @@
   <h2>月次サマリ CSV</h2>
   <%= form_with url: summary_csv_monthly_attendance_summaries_path, method: :get, data: { turbo: false } do |f| %>
     <%= f.label :year_month, "対象月（YYYY-MM）" %>
-    <%= f.text_field :year_month, value: @summaries.first&.year_month, placeholder: "2026-03" %>
+    <%= f.text_field :year_month, value: @summaries.find { !_1.aggregating? }&.year_month, placeholder: "2026-03" %>
+    <span>未提出の社員は含まれません</span>
     <%= f.submit "サマリ CSV をダウンロード" %>
   <% end %>
 </section>
 <%= form_with url: bulk_finalize_monthly_attendance_summaries_path, method: :patch do |f| %>
   <table>
-    <thead><tr><th></th><th>対象月</th><th>状態</th><th></th></tr></thead>
+    <thead><tr><th></th><th>社員</th><th>対象月</th><th>状態</th><th></th></tr></thead>
     <tbody>
       <% @summaries.each do |s| %>
         <tr>
           <td><%= check_box_tag "summary_ids[]", s.id if s.submitted? %></td>
+          <td><%= s.user.employee_code %> <%= s.user.name %></td>
           <td><%= s.year_month %></td>
           <td><%= t("activerecord.attributes.monthly_attendance_summary.statuses.#{s.status}", default: s.status) %></td>
           <td><%= link_to "詳細", monthly_attendance_summary_path(s) %></td>
