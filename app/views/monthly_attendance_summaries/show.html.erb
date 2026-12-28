@@ -17,7 +17,7 @@
   </div>
 <% end %>
 
-<% if @summary.closed? && @uncounted.any? %>
+<% if !@summary.aggregating? && @uncounted.any? %>
   <%= render "uncounted_warning", records: @uncounted, summary: @summary %>
 <% end %>
 
@@ -69,7 +69,7 @@
       <% end %>
     </div>
   <% else %>
-    <% if @uncounted.any? %>
+    <% if @summary.aggregating? && @uncounted.any? %>
       <%= render "uncounted_warning", records: @uncounted, summary: @summary %>
     <% end %>
     <%= button_to (@summary.deferred? ? "再提出" : "提出"), submit_monthly_attendance_summary_path(@summary), method: :patch %>

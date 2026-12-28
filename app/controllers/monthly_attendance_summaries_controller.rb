@@ -8,6 +8,7 @@ class MonthlyAttendanceSummariesController < ApplicationController
     authorize MonthlyAttendanceSummary
     @summaries = policy_scope(MonthlyAttendanceSummary).includes(:user, organization: :organization_setting).order(year_month: :desc, user_id: :asc)
     @unsettled_ids = unsettled(@summaries, previous_rows: @summaries).to_set(&:id)
+    @uncounted_dates = uncounted_dates(@summaries.select(&:closed?))
   end
 
   def show
@@ -19,6 +20,8 @@ class MonthlyAttendanceSummariesController < ApplicationController
     @previous = policy_scope(MonthlyAttendanceSummary).find_by(user_id: @summary.user_id, year_month: @period.prev.label)
     @uncounted = @summary.user.attendance_records.uncounted.where(work_date: @period.range).order(:work_date).to_a
     @open_record = MonthlySummaries::Submit.open_record(user: @summary.user, period: @period)
+    # 差戻し中は、提出できない上長にも見せる。まだ退勤を打てる日は、提出する人には下の案内で別に示す
+    @uncounted -= [ @open_record ] if @summary.deferred? && policy(@summary).submit?
   end
 
   def submit
@@ -108,7 +111,10 @@ class MonthlyAttendanceSummariesController < ApplicationController
     @deferred, closed = summaries.partition(&:deferred?)
     @outdated, rest = closed.partition(&:recalculation_needed?)
     @unsettled = unsettled(rest, previous_rows:)
-    flagged = [ @deferred, @outdated, @unsettled ].map { |rows| rows.map(&:id) }
+    # ほかの枠と重なっても示す（別の理由で、直し方も違う）
+    @uncounted_dates = uncounted_dates(summaries)
+    @uncounted = summaries.select { @uncounted_dates.key?(_1.id) }
+    flagged = [ @deferred, @outdated, @unsettled ].map { |rows| rows.map(&:id) } + [ @uncounted_dates.to_a ]
     @confirmation = Digest::SHA256.hexdigest(flagged.to_json)
     flagged.all?(&:empty?) || params[:confirmed] == @confirmation
   end
@@ -117,6 +123,21 @@ class MonthlyAttendanceSummariesController < ApplicationController
   def unsettled(summaries, previous_rows:)
     previous = previous_rows.index_by { [ _1.user_id, _1.year_month ] }
     summaries.select { _1.may_change_by?(previous[[ _1.user_id, _1.period.prev.label ]]) }
+  end
+
+  # 出勤したのに集計に入っていない日（AttendanceRecord.uncounted）。{ 締めの id => [日付] }・該当のない締めは含まない。
+  # summaries は policy_scope で絞った行を渡すこと。問い合わせは人数によらず 1 回
+  def uncounted_dates(summaries)
+    return {} if summaries.empty?
+
+    ranges = summaries.map(&:year_month).uniq.index_with { AttendancePeriod.new(organization: current_tenant, year_month: _1).range }
+    dates = AttendanceRecord.uncounted.where(user_id: summaries.map(&:user_id).uniq)
+                            .where(work_date: ranges.values.map(&:first).min..ranges.values.map(&:last).max)
+                            .order(:work_date).pluck(:user_id, :work_date).group_by(&:first)
+    summaries.each_with_object({}) do |summary, result|
+      found = dates.fetch(summary.user_id, []).map(&:last).select { ranges[summary.year_month].cover?(_1) }
+      result[summary.id] = found if found.any?
+    end
   end
 
   # 行は呼び出し側で .to_a 事前確定済（テナント文脈下）ゆえ body は文字列整形のみ＝DB 非依存・テナント安全（D7）

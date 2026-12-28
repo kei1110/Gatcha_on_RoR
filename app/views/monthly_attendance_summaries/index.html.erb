@@ -24,6 +24,9 @@
             <% elsif @unsettled_ids.include?(s.id) %>
               前の期が未提出
             <% end %>
+            <% if (dates = @uncounted_dates[s.id]) %>
+              <div>集計に入っていない日が <%= dates.size %> 日</div>
+            <% end %>
           </td>
           <td><%= link_to "詳細", monthly_attendance_summary_path(s) %></td>
         </tr>
