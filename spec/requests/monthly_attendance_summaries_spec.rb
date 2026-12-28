@@ -161,8 +161,8 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
 
     def page = Nokogiri::HTML(response.body)
 
-    def close(who, month, status: :submitted)
-      ActsAsTenant.with_tenant(org) { create(:monthly_attendance_summary, user: who, year_month: month, status:) }
+    def close(who, month, status: :submitted, **attrs)
+      ActsAsTenant.with_tenant(org) { create(:monthly_attendance_summary, user: who, year_month: month, status:, **attrs) }
     end
 
     # hours を渡さなければ、退勤が未入力の日
@@ -203,6 +203,36 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
       csv
       expect(page.css("#uncounted-summaries li").map { _1.text.squish })
         .to contain_exactly(a_string_matching(/漏れ太郎（2026-03-31）/), a_string_matching(/別人次郎（2026-03-05）/))
+    end
+
+    it "締め日が月末でなければ、その締め期間で数える。確定済みにも示し、差戻し中の一覧には示さない" do
+      ActsAsTenant.with_tenant(org) { org.setting.update!(closing_day: 20) }
+      work(member, "2026-02-21") # 3 月の期の初日
+      work(member, "2026-02-22")
+      work(member, "2026-03-21") # 4 月の期の初日
+      summary.update!(status: :finalized)
+      close(member, "2026-04", status: :deferred, deferral_reason: "確認")
+      expect(notes).to eq("漏れ太郎 2026-03" => "集計に入っていない日が 2 日", "漏れ太郎 2026-04" => "")
+    end
+
+    it "差戻し中の締めの詳細では、提出できない上長にも理由を示す" do
+      work(member, "2026-03-31")
+      summary.update!(status: :deferred, deferral_reason: "確認")
+      get monthly_attendance_summary_path(summary), headers: host_headers
+      expect(page.css("#uncounted-warning").map { _1.text.squish }).to contain_exactly(a_string_including("2026-03-31", "本人へ打刻変更の申請を依頼"))
+      sign_in member
+      get monthly_attendance_summary_path(summary), headers: host_headers
+      expect(page.css("#uncounted-warning").map { _1.text.squish }).to contain_exactly(a_string_including("打刻変更を申請してください"))
+    end
+
+    it "差戻し中で、まだ退勤を打てる日は、本人には退勤待ちの案内だけを示す" do
+      travel_to(Time.utc(2026, 4, 1, 0)) # 日本時間 4/1 9:00
+      work(member, "2026-03-31")
+      summary.update!(status: :deferred, deferral_reason: "確認")
+      sign_in member
+      get monthly_attendance_summary_path(summary), headers: host_headers
+      expect(page.at_css("#clock-out-pending")).to be_present
+      expect(page.at_css("#uncounted-warning")).to be_nil
     end
 
     it "一覧で、不一致の印と並べて示す" do
@@ -263,6 +293,7 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
       expect(response.media_type).to eq("text/csv")
       expect(response.body).to include("漏れ太郎")
       expect(response.body).not_to include("部下以外")
+      expect(response.body).not_to include("他社四郎")
     end
   end
 

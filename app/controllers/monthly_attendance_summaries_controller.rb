@@ -20,6 +20,8 @@ class MonthlyAttendanceSummariesController < ApplicationController
     @previous = policy_scope(MonthlyAttendanceSummary).find_by(user_id: @summary.user_id, year_month: @period.prev.label)
     @uncounted = @summary.user.attendance_records.uncounted.where(work_date: @period.range).order(:work_date).to_a
     @open_record = MonthlySummaries::Submit.open_record(user: @summary.user, period: @period)
+    # 差戻し中は、提出できない上長にも見せる。まだ退勤を打てる日は、提出する人には下の案内で別に示す
+    @uncounted -= [ @open_record ] if @summary.deferred? && policy(@summary).submit?
   end
 
   def submit
@@ -126,11 +128,14 @@ class MonthlyAttendanceSummariesController < ApplicationController
   # 出勤したのに集計に入っていない日（AttendanceRecord.uncounted）。{ 締めの id => [日付] }・該当のない締めは含まない。
   # summaries は policy_scope で絞った行を渡すこと。問い合わせは人数によらず 1 回
   def uncounted_dates(summaries)
+    return {} if summaries.empty?
+
+    ranges = summaries.map(&:year_month).uniq.index_with { AttendancePeriod.new(organization: current_tenant, year_month: _1).range }
     dates = AttendanceRecord.uncounted.where(user_id: summaries.map(&:user_id).uniq)
+                            .where(work_date: ranges.values.map(&:first).min..ranges.values.map(&:last).max)
                             .order(:work_date).pluck(:user_id, :work_date).group_by(&:first)
     summaries.each_with_object({}) do |summary, result|
-      range = summary.period.range if dates.key?(summary.user_id)
-      found = range ? dates[summary.user_id].map(&:last).select { range.cover?(_1) } : []
+      found = dates.fetch(summary.user_id, []).map(&:last).select { ranges[summary.year_month].cover?(_1) }
       result[summary.id] = found if found.any?
     end
   end
