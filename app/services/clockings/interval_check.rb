@@ -55,8 +55,9 @@ module Clockings
            .order(clock_out: :desc).pick(:clock_out)
     end
 
-    # {note 追記 + AH(interval_shortage)} を 1 tx（設計 §6.1）。打刻直後の自レコードへの
-    # update! ゆえ並行 DELETE の 0 行 UPDATE 窓は実質無い（同一リクエスト内・作成直後）
+    # {note 追記 + AH(interval_shortage)} を 1 tx（設計 §6.1）。出勤を記録した直後の
+    # 自レコード（新しい行、または半休の承認が先に作った行）への update!。休暇の撤回が行を消すのは
+    # 打刻のない日だけなので、出勤を commit した後のこの行が並行して消えることはない
     def record_violation(shortage)
       fragment = note_fragment(shortage)
       ActiveRecord::Base.transaction do

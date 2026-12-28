@@ -234,11 +234,11 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 - **HOW**: ロック取得順を制御したい・件数が小さい（1 リクエストの日数ぶん等）なら `find_each` をやめて **`.order(:col).each`** にする（全件ロードするがバッチング不要な規模なら問題ない）。4-2c-3a では `Withdraw#restore_attendance_records` を `find_each`（id 順）→ `.order(:work_date).each` にして `ApplyApproval`（work_date 昇順でロック）と同一テーブル内のロック取得順を揃え、循環待ちを構造的に消した（設計書 §3.3 の同一テーブル内順序規約）。「find_each + order」は id 順に落ちるため**順序を揃えたつもりで揃っていない**罠になる
 - verified: Rails 8.1.3 / 2026-07-12（4-2c-3a Task 3 レビューで実踏。`AttendanceRecord` は `[user_id, work_date]` unique ゆえ work_date が決定的な全順序キー）
 
-### `Clockings::Recalculate` は `work_pattern` nil で黙って no-op — 再計算の有無を問う spec は偽の緑になる
+### `Clockings::Recalculate` は `work_pattern` か `clock_out` が nil だと黙って no-op — 再計算の有無を問う spec は偽の緑になる
 
-- **WHAT**: `Recalculate#call` は先頭で `pattern = @record.work_pattern; next @record if pattern.nil?` と早期 return する（未割当日は「全列 NULL = 未計算」の意味論）。`attendance_records` factory は `work_pattern` を設定しないため、**work_pattern を明示せずに作った AR で「再計算が走る／走らない」を検証すると、実装のどちらでも緑**になる
+- **WHAT**: `Recalculate#call` は、`work_pattern` か `clock_out` が nil の記録には何もしない（未割当日と退勤が未入力の日は「全列 NULL = 未計算」の意味論）。`attendance_records` factory は `work_pattern` を設定しないため、**work_pattern を明示せずに作った AR で「再計算が走る／走らない」を検証すると、実装のどちらでも緑**になる
 - **WHY**: 検証したい分岐（呼び出し側のガード）より下流に、もう一つの無音の早期 return がある。テストは「計算列が変わらないこと」を assert するが、変わらない理由が**ガードではなく pattern nil** にすり替わる。assert は通るので気づけない
-- **HOW**: 再計算の有無を問う spec は AR に **`work_pattern: create(:work_pattern)` を明示**し、`clock_in` も対象 `work_date` と同じ日に揃える（factory 既定の `clock_in` は 2026-06-01 固定で、`work_date` だけ変えると日付がずれる）。**判別性は必ず実証する** — 呼び出し側のガード行を一時的に削って spec が FAIL することを確認し、確認後に revert する。緑のままなら、そのテストは何も守っていない
+- **HOW**: 再計算の有無を問う spec は AR に **`work_pattern: create(:work_pattern)` と `clock_out` を明示**し、`clock_in` も対象 `work_date` と同じ日に揃える（factory 既定の `clock_in` は 2026-06-01 固定で、`work_date` だけ変えると日付がずれる）。**判別性は必ず実証する** — 呼び出し側のガード行を一時的に削って spec が FAIL することを確認し、確認後に revert する。緑のままなら、そのテストは何も守っていない
 - verified: Rails 8.1.3 / 2026-08-08（重複 LR 撤回の貼り直しで `return if record.on_leave?` の判断を固定しようとした spec が、work_pattern 欠落でガード削除後も緑だった。付与後は `late_minutes: 30 → 0` で FAIL し判別性を得た）
 
 ### 実時刻の「直近 N 日」窓を固定日付の spec で叩くと、経過日数だけで後から破裂する
@@ -359,6 +359,20 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 - **WHY**: `includes` は指定した関連の 1 段だけを preload する。孫まで欲しければ `includes(user: :organization)` とネストが要る。だが本ケースは**そもそも record 依存で organization を引く必要が無かった**: `AttendanceRecord`（と `User`）は `acts_as_tenant` で単一テナントに絞られるため `record.user.organization` は request 中ずっと `current_user.organization` と同値
 - **HOW**: テナントスコープ下で「record から辿った organization」を使う helper は、`current_user.organization`（Devise が request 単位でメモ化・追加 SELECT は高々 1 回）に置き換えられる。より一般には、view ループ内の helper が関連を辿っていないかを N+1 の観点で確認する（`includes` のネスト漏れは静かに N+1 化する）。コメントで「DB を叩かない」と書くなら実際に叩かないことを確認してから書く
 - verified: Rails 8.1.3 / 2026-07-23（4-2c-3b Task 7・task-reviewer が「includes は user までで organization は preload しない」と指摘・current_user.organization への 1 行置換で解消）
+
+---
+
+### commit 後の再計算は、手元のオブジェクトでなくロックして読み直した行から行う（verified 2026-12-28）
+
+- **WHAT**: 退勤を commit した後に計算 8 列を書く処理が、手元の `record` の status で計算していた。間に休暇の撤回が入ると、`clocked_out` へ戻った日に半休として計算した値（遅刻なし・休憩半分）が残った
+- **WHY**: 打刻を守るために再計算をロックの外へ出すと、commit と再計算の間に別の更新が入り得る。`update!` は変わった列だけを書くので、古い前提の値が新しい status と並ぶ
+- **HOW**: 再計算側で `with_lock` を取り、読み直した行で前提（退勤が入っているか）を確かめてから計算と更新をする。呼び出し元のトランザクション内でも、同じ行のロックなら取り直しになるだけで待ちは増えない
+
+### 1 列の status に「休暇」と「勤務中」が同居すると、status だけの判定が半休を取りこぼす（verified 2026-12-28）
+
+- **WHAT**: 出勤・退勤・ホーム・代理打刻一覧が `status: :working` で勤務中を判定しており、半休の日は出勤も退勤も打刻できなかった（半休は打刻の前後で status が変わらない）
+- **WHY**: 半休の承認が `working` を上書きする経路も、打刻より先に行を作る経路もある。`working` だけを見る述語は、どちらの順でも半休を「勤務していない」と読む
+- **HOW**: 勤務中かどうかは `AttendanceRecord.working_within` / `awaiting_clock_out` / `#on_duty?` を通す。これから出勤できる行かは `#awaiting_clock_in?`。`working?` や「当日の行があるか」を直接の判定に使わない
 
 ---
 

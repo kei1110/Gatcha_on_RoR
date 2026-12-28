@@ -41,7 +41,7 @@ module Home
       return :outside unless date.month == @month.month
 
       record = @records[date]
-      if record&.working?
+      if record&.on_duty?
         date == @today ? :working : :stale_working
       elsif record
         :clocked_out

@@ -12,7 +12,7 @@ class ProxyClockingsController < ApplicationController
     @open = AttendanceRecord.awaiting_clock_out(Clockings.window(@today))
                             .where(user_id: ids).index_by(&:user_id)
     @done_today = AttendanceRecord.where(user_id: ids, work_date: @today)
-                                  .where.not(status: :working).index_by(&:user_id)
+                                  .reject { _1.on_duty? || _1.awaiting_clock_in? }.index_by(&:user_id)
   end
 
   def clock_in

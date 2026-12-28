@@ -33,11 +33,11 @@ module Clockings
         result =
           begin
             record.with_lock do
-              next failure(:not_working) unless record.working?
+              next failure(:not_working) unless record.on_duty?
 
               previous = record.dup   # 変更前スナップショット（before-values）
               record.update!(
-                clock_out: Time.current.change(usec: 0), status: :clocked_out,
+                clock_out: Time.current.change(usec: 0), status: record.status_after_clock_out,
                 proxy_clock_reason: @reason, note: Clockings.append_note(record.note, fragment)
               )
               Clockings.record_history(

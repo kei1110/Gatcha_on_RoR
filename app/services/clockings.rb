@@ -19,6 +19,32 @@ module Clockings
     user.user_work_patterns.effective_on(date).pick(:work_pattern_id)
   end
 
+  # 出勤打刻を書き込む記録（ClockIn / ProxyClockIn 共有・トランザクション内で呼ぶ）。
+  # 半休の承認が先に作った行があればロックして返し、無ければ新しい working を返す。
+  # nil = すでに打刻がある、または出勤できない日（全休・欠勤確定）。
+  # ロックを取ってから読むので、同時の打刻で先に入った時刻を上書きしない
+  def self.lock_record_for_clock_in(user, date)
+    record = user.attendance_records.lock.find_by(work_date: date)
+    return user.attendance_records.new(work_date: date, status: :working) if record.nil?
+
+    record if record.awaiting_clock_in?
+  end
+
+  # 出勤打刻の 1 回だけのやり直し。当日の行が無いと確かめた直後に半休が承認されて行ができると
+  # RecordNotUnique になるが、読み直せばその行へ出勤を入れられる。2 回目の失敗は呼び出し側が受ける。
+  # 失敗した INSERT でトランザクションは使えなくなるため、必ずトランザクションの外側を包む
+  def self.retry_once_on_conflict
+    retried = false
+    begin
+      yield
+    rescue ActiveRecord::RecordNotUnique
+      raise if retried
+
+      retried = true
+      retry
+    end
+  end
+
   # note の ； 連結（SPEC §6.1・代理打刻 / 4-2 インターバル不足が共有）
   def self.append_note(existing, fragment)
     existing.present? ? "#{existing}；#{fragment}" : fragment

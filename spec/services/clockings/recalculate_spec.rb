@@ -37,6 +37,14 @@ RSpec.describe Clockings::Recalculate do
     expect(record.early_leave_minutes).to eq(0)
   end
 
+  it "計算の前に退勤が取り消されていたら、未計算のままにする" do
+    record = create_record(pattern: night_pattern,
+                           clock_in: Time.utc(2026, 6, 1, 13), clock_out: Time.utc(2026, 6, 1, 22))
+    ActsAsTenant.with_tenant(org) { AttendanceRecord.find(record.id).update!(status: :working, clock_out: nil) }
+    described_class.call(record:)
+    expect(record.reload).to have_attributes(actual_work_hours: nil, is_late: nil)
+  end
+
   it "未割当（work_pattern nil）は全列 NULL のまま skip" do
     record = create_record(pattern: nil,
                            clock_in: Time.utc(2026, 6, 1, 0), clock_out: Time.utc(2026, 6, 1, 9))
