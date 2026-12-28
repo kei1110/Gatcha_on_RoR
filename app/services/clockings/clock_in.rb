@@ -18,7 +18,7 @@ module Clockings
         # ガードは Clockings::State と同じ述語（UI とサーバー判定を割らない）
         next failure(:already_clocked_in) if @user.attendance_records.exists?(work_date: today)
         next failure(:still_working) if @user.attendance_records
-                                             .working_within(Clockings.window(today)).exists?
+                                             .awaiting_clock_out(Clockings.window(today)).exists?
 
         record = @user.attendance_records.create!(
           work_date: today,

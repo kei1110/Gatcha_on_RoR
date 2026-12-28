@@ -4,6 +4,13 @@
 <div class="mb-3 text-sm text-gray-600" data-current-times>
   対象 <%= @attendance_record.work_date %>
   ：現在 出勤 <%= @attendance_record.clock_in&.in_time_zone(tz)&.strftime("%H:%M") %>
-  / 退勤 <%= @attendance_record.clock_out&.in_time_zone(tz)&.strftime("%H:%M") %>
+  / 退勤 <%= @attendance_record.clock_out&.in_time_zone(tz)&.strftime("%H:%M") || "未入力" %>
 </div>
+<% if @attendance_record.working? && @attendance_record.work_date < current_user.organization.today &&
+      current_user.attendance_records.awaiting_clock_out(Clockings.window(current_user.organization.today)).exists?(@attendance_record.id) %>
+  <%# 申請が先だと、出勤のために打った退勤と申請の内容が食い違い、承認できなくなる %>
+  <p class="mb-3 rounded border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-800">
+    今日も出勤する場合は、先にホームで退勤と出勤を打刻してください。そのあとでこの日の退勤時刻を申請すると、正しい時刻に直せます。
+  </p>
+<% end %>
 <%= render "form", clock_change_request: @clock_change_request, attendance_record: @attendance_record %>

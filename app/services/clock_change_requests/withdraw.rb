@@ -3,7 +3,7 @@
 module ClockChangeRequests
   # 打刻変更撤回の逆操作（SPEC §7.6・§13.6・2-5 設計 §4.2）。ApplyApproval の鏡像。
   # 呼び出し元: ClockChangeRequest#apply_withdrawal_effects!（Approve の with_lock 内・同一 tx）。
-  # 処理順: ① FOR UPDATE ② 競合チェック（現値 == new_*）③ original_* へ復元 ④ §5 再計算 ⑤ 前後値 history。
+  # 処理順: ① FOR UPDATE ② 競合チェック（現値 == new_*）③ original_* へ復元（退勤が未入力に戻るなら working へ）④ §5 再計算（退勤なしなら未計算へ戻す） ⑤ 前後値 history。
   class Withdraw
     def self.call(clock_change_request:, acting_user:) = new(clock_change_request:, acting_user:).call
 
@@ -19,7 +19,7 @@ module ClockChangeRequests
         before = snapshot(record)
         restore_times!(record)
         record.save!
-        Clockings::Recalculate.call(record:) if record.clock_out.present?
+        record.clock_out.present? ? Clockings::Recalculate.call(record:) : Clockings::Recalculate.clear(record:)
         record_history(record, before)
       end
       @ccr
@@ -29,7 +29,7 @@ module ClockChangeRequests
 
     # 承認で適用した new_* が現値と一致するか（間に別変更が無いか）。正方向 check の鏡像
     def check_conflict!(record)
-      ok = true
+      ok = !record.on_leave? # 承認後に全休が承認された日は、打刻を書き換えない
       ok &&= (record.clock_in == @ccr.new_clock_in)   if @ccr.change_clock_in? || @ccr.change_both?
       ok &&= (record.clock_out == @ccr.new_clock_out)  if @ccr.change_clock_out? || @ccr.change_both?
       raise Approvals::ConflictError unless ok
@@ -38,6 +38,7 @@ module ClockChangeRequests
     def restore_times!(record)
       record.clock_in  = @ccr.original_clock_in  if @ccr.change_clock_in? || @ccr.change_both?
       record.clock_out = @ccr.original_clock_out if @ccr.change_clock_out? || @ccr.change_both?
+      record.status = :working if record.clocked_out? && record.clock_out.nil?
     end
 
     def snapshot(record)

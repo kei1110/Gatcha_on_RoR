@@ -40,6 +40,19 @@ class AttendanceRecord < ApplicationRecord
   # （Time を渡すと自身のゾーンの日付に縮約され 1 日ズレ得る）
   scope :working_within, ->(window) { where(status: :working, work_date: window) }
 
+  # いま退勤できる working。より後の日に出勤の打刻がある記録は退勤忘れなので外す — 打刻変更の撤回などで
+  # 前日が working へ戻ったとき、退勤の二度押しで前日に当日の時刻が入るのを防ぐ。直すのは打刻変更申請（§6.8）。
+  # 休暇だけの日（clock_in なし）は数えない（翌日が休暇でも夜勤明けの退勤はできる）
+  scope :awaiting_clock_out, ->(window) {
+    working_within(window).where(<<~SQL.squish)
+      NOT EXISTS (SELECT 1 FROM attendance_records later
+                  WHERE later.organization_id = attendance_records.organization_id
+                    AND later.user_id = attendance_records.user_id
+                    AND later.work_date > attendance_records.work_date
+                    AND later.clock_in IS NOT NULL)
+    SQL
+  }
+
   # 計算 8 列（SPEC §4.8・1-2 設計 §1）。書き込みは Clockings::Recalculate 限定 —
   # NULL = 未計算（Recalculate が一括書き込みするため 8 列は一括 NULL / 一括非 NULL が不変条件）。
   # 未計算の除外は必ずこのスコープ経由。is_late 等の boolean を直接 where しないこと —

@@ -25,7 +25,7 @@ module Clockings
         today = @organization.today
         next failure(:already_clocked_in) if @target_user.attendance_records.exists?(work_date: today)
         next failure(:still_working) if @target_user.attendance_records
-                                                    .working_within(Clockings.window(today)).exists?
+                                                    .awaiting_clock_out(Clockings.window(today)).exists?
 
         fragment = Clockings.proxy_note_fragment(
           operator: @operator, organization: @organization, kind: "出勤", reason: @reason)

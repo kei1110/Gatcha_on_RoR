@@ -29,6 +29,94 @@ RSpec.describe "ClockChangeRequests", type: :request do
     end
   end
 
+  # リンクの有無だけを見る spec では「リンク先が 404」を検出できないため、リンクを実際にたどる
+  describe "画面のリンクから申請まで" do
+    let!(:open_record) do
+      ActsAsTenant.with_tenant(org) do
+        create(:attendance_record, user:, work_date: Date.new(2026, 5, 29), clock_in: Time.utc(2026, 5, 29, 0))
+      end
+    end
+
+    def visit(path) = get("http://#{tenant_host(org)}#{path}")
+    def links(prefix) = Nokogiri::HTML(response.body).css("a[href^='#{prefix}']").map { _1["href"] }
+
+    around { |ex| travel_to(Time.utc(2026, 6, 1, 10)) { ex.run } }
+
+    it "申請一覧 → 対象日の選択 → 退勤忘れの申請 → 承認で、退勤済みになる" do
+      visit clock_change_requests_path
+      visit links(new_clock_change_request_path).sole
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("2026-05-29").and include("退勤 未入力").and include("2026-06-01")
+
+      visit links("#{new_clock_change_request_path}?attendance_record_id=#{open_record.id}").sole
+      expect(response).to have_http_status(:ok)
+      selected = Nokogiri::HTML(response.body).at_css("select[name='clock_change_request[change_type]'] option[selected]")
+      expect(selected["value"]).to eq("clock_out")
+
+      post clock_change_requests_url(host: tenant_host(org)),
+           params: { clock_change_request: { attendance_record_id: open_record.id, change_type: "clock_out",
+                                             new_clock_out: "2026-05-29T18:00", reason: "打刻忘れ" } }
+      expect(response).to redirect_to(clock_change_requests_url(host: tenant_host(org)))
+
+      sign_in boss
+      visit approval_assignments_path
+      expect(response.body).to include("退勤 未入力 → 18:00")
+      assignment = ActsAsTenant.with_tenant(org) { ApprovalAssignment.sole }
+      patch approve_approval_assignment_url(assignment, host: tenant_host(org))
+      expect(ActsAsTenant.with_tenant(org) { open_record.reload })
+        .to have_attributes(status: "clocked_out", clock_out: Time.utc(2026, 5, 29, 9))
+
+      # 撤回申請 → 撤回承認で、退勤未入力へ戻る
+      ccr = ActsAsTenant.with_tenant(org) { ClockChangeRequest.sole }
+      sign_in user
+      patch request_withdrawal_clock_change_request_url(ccr, host: tenant_host(org)),
+            params: { clock_change_request: { withdrawal_reason: "誤申請" } }
+      withdrawal = ActsAsTenant.with_tenant(org) { ApprovalAssignment.find_by!(purpose: :withdrawal) }
+      sign_in boss
+      patch approve_approval_assignment_url(withdrawal, host: tenant_host(org))
+      expect(ActsAsTenant.with_tenant(org) { ccr.reload }).to be_withdrawn
+      expect(ActsAsTenant.with_tenant(org) { open_record.reload })
+        .to have_attributes(status: "working", clock_out: nil)
+    end
+
+    it "ホームの退勤済みの注記と退勤忘れのバナーから、その日の申請画面が開く" do
+      visit root_path
+      expect(links(new_clock_change_request_path)).to contain_exactly(
+        new_clock_change_request_path(attendance_record_id: record.id),
+        new_clock_change_request_path(attendance_record_id: open_record.id)
+      )
+      links(new_clock_change_request_path).each do |path|
+        visit path
+        expect(response).to have_http_status(:ok)
+      end
+    end
+
+    it "前日の退勤忘れは、先に打刻を済ませてから申請する順序を案内する" do
+      yesterday = ActsAsTenant.with_tenant(org) do
+        record.destroy!
+        create(:attendance_record, user:, work_date: Date.new(2026, 5, 31), clock_in: Time.utc(2026, 5, 31, 0))
+      end
+      visit new_clock_change_request_path(attendance_record_id: yesterday.id)
+      expect(response.body).to include("先にホームで退勤と出勤を打刻してください")
+      visit new_clock_change_request_path(attendance_record_id: open_record.id)
+      expect(response.body).not_to include("先にホームで退勤と出勤を打刻してください")
+    end
+
+    it "選択画面は、他人の記録・打刻のない日・古い退勤済みを出さず、退勤忘れは古くても出す" do
+      ids = ActsAsTenant.with_tenant(org) do
+        others = create(:attendance_record, user: create(:user), work_date: Date.new(2026, 5, 28))
+        absent = create(:attendance_record, user:, status: :absent, absence_reason: :illness, clock_in: nil,
+                                            work_date: Date.new(2026, 5, 27))
+        old_done = create(:attendance_record, :done, user:, work_date: Date.new(2026, 1, 5))
+        old_open = create(:attendance_record, user:, work_date: Date.new(2026, 1, 6))
+        { hidden: [ others, absent, old_done ].map(&:id), shown: [ old_open, open_record, record ].map(&:id) }
+      end
+      visit new_clock_change_request_path
+      shown = links(new_clock_change_request_path).map { _1[/\d+\z/].to_i }
+      expect(shown).to match_array(ids[:shown])
+    end
+  end
+
   describe "GET index" do
     it "新規申請リンクが出る（new への動線・LR/HWR と対称）" do
       get clock_change_requests_url(host: tenant_host(org))
