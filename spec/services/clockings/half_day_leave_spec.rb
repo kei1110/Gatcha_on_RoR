@@ -223,6 +223,17 @@ RSpec.describe "半休の日の打刻", type: :model do
       end
     end
 
+    it "再計算は記録のロックを取ってから読む（読み直しと更新の間に撤回を割り込ませない）" do
+      done = create(:attendance_record, :done, user:, work_date:, work_pattern: pattern)
+      hold_row_lock(AttendanceRecord, done.id, org:) do
+        ActiveRecord::Base.connection.execute("SET lock_timeout = '300ms'")
+        expect { Clockings::Recalculate.call(record: done) }
+          .to raise_error(ActiveRecord::LockWaitTimeout) { expect(_1.sql).to include("FOR UPDATE") }
+      ensure
+        ActiveRecord::Base.connection.execute("SET lock_timeout = DEFAULT")
+      end
+    end
+
     # 当日の行が無いと確かめた直後に、別の接続で半休が承認されて行ができる
     def approve_half_day_after_lookup
       interrupted = false
