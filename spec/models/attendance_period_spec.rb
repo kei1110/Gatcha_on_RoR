@@ -45,6 +45,16 @@ RSpec.describe AttendancePeriod do
     end
   end
 
+  describe "#ended?（組織の今日が締め日を過ぎたか）" do
+    before { org.setting.update!(closing_day: 25) }
+
+    it "締め日の当日はまだ終わっていない・翌日から終わっている（組織の時刻で判定）" do
+      # 日本時間 3/25 23:59 と 3/26 0:00。UTC ではどちらも 3/25
+      travel_to(Time.utc(2026, 3, 25, 14, 59)) { expect(period("2026-03")).not_to be_ended }
+      travel_to(Time.utc(2026, 3, 25, 15, 0)) { expect(period("2026-03")).to be_ended }
+    end
+  end
+
   describe "#prev / #next（連続性＝全日が一意に 1 期間へ）" do
     it "prev.range.last + 1 == range.first・range.last + 1 == next.range.first" do
       org.setting.update!(closing_day: 25)

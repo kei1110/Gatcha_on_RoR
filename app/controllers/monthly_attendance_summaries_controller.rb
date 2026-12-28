@@ -20,6 +20,9 @@ class MonthlyAttendanceSummariesController < ApplicationController
     period = AttendancePeriod.new(organization: current_tenant, year_month: @summary.year_month)
     MonthlySummaries::Submit.call(user: @summary.user, period:)
     redirect_to monthly_attendance_summary_path(@summary), status: :see_other, notice: "締めを提出しました"
+  rescue MonthlySummaries::Submit::PeriodNotEndedError
+    redirect_to monthly_attendance_summary_path(@summary), status: :see_other,
+                alert: "締め期間が終わっていません。#{period.submittable_from} から提出できます"
   rescue Approvals::ConflictError
     redirect_to monthly_attendance_summary_path(@summary), status: :see_other,
                 alert: "承認手続き中の申請があります。完了またはキャンセル後に提出してください"

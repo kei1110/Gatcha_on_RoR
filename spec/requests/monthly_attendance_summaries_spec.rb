@@ -18,7 +18,8 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
   end
 
   # 行を factory で作ると「行が無くて提出に進めない」欠落を検出できないため、日次バッチから通す
-  it "日次バッチが作った行から、初めての締めを提出できる" do
+  it "日次バッチが作った行から、初めての締めを、締め日の翌日に提出できる" do
+    travel_to(Time.utc(2026, 3, 31, 17)) # 日本時間 4/1 2:00（3 月の期末の翌日・日次バッチの時刻）
     work_date = ActsAsTenant.with_tenant(org) { org.today.prev_day }
     ActsAsTenant.with_tenant(org) { create(:attendance_record, :done, user:, work_date:, actual_work_hours: 8) }
     DailyAttendanceTenantJob.perform_now(org.id)
@@ -34,6 +35,19 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
       .to be_submitted.and(have_attributes(work_days: 1, total_work_hours: 8))
     get path, headers: host_headers
     expect(response.body).to include("総労働時間").and include("8.0")
+  end
+
+  it "締め日までは提出ボタンを出さず、直接送っても提出にならない" do
+    summary = ActsAsTenant.with_tenant(org) { create(:monthly_attendance_summary, user:, year_month: "2026-03") }
+    travel_to(Time.utc(2026, 3, 31, 3)) # 日本時間 3/31 12:00
+    get monthly_attendance_summary_path(summary), headers: host_headers
+    expect(response.body).to include("2026-04-01 から提出できます")
+    expect(response.body).not_to include(submit_monthly_attendance_summary_path(summary))
+
+    patch submit_monthly_attendance_summary_path(summary), headers: host_headers
+    expect(response).to redirect_to(monthly_attendance_summary_path(summary))
+    expect(flash[:alert]).to include("2026-04-01 から提出できます")
+    expect(summary.reload).to be_aggregating
   end
 
   it "一覧と詳細に、誰の締めかを出す（hr_admin は全員分が並ぶ）" do
