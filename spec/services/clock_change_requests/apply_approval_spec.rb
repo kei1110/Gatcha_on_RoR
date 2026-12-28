@@ -58,6 +58,36 @@ RSpec.describe ClockChangeRequests::ApplyApproval do
     expect(record.reload.status).to eq("clocked_out")
   end
 
+  describe "退勤が未入力の記録への適用（§6.8）" do
+    let(:clock_in) { Time.utc(2026, 6, 1, 0) } # JST 09:00
+    let(:record) do
+      create(:attendance_record, user:, work_pattern: pattern, work_date: Date.new(2026, 6, 1), clock_in:)
+    end
+
+    it "退勤済みへ進めて計算し、集計の対象になる" do
+      apply(ccr(change_type: :clock_out, new_clock_in: nil, new_clock_out: Time.utc(2026, 6, 1, 9)))
+      expect(record.reload).to have_attributes(status: "clocked_out", clock_out: Time.utc(2026, 6, 1, 9),
+                                               actual_work_hours: 8)
+      expect(AttendanceHistory.find_by(event_type: :clock_change_approved))
+        .to have_attributes(previous_status: AttendanceRecord.statuses[:working],
+                            new_status: AttendanceRecord.statuses[:clocked_out],
+                            previous_clock_out: nil, new_clock_out: Time.utc(2026, 6, 1, 9))
+    end
+
+    it "出勤後に半休が承認された日は、半休 status のまま退勤と計算だけを入れる" do
+      record.update!(status: :afternoon_half, leave_type: create(:leave_type))
+      apply(ccr(change_type: :clock_out, new_clock_in: nil, new_clock_out: Time.utc(2026, 6, 1, 4)))
+      expect(record.reload).to be_afternoon_half
+      expect(record.actual_work_hours).to be_present
+    end
+
+    it "申請後に本人が退勤していたら ConflictError（打刻を上書きしない）" do
+      c = ccr(change_type: :clock_out, new_clock_in: nil, new_clock_out: Time.utc(2026, 6, 1, 9))
+      record.update!(clock_out: Time.utc(2026, 6, 1, 8), status: :clocked_out)
+      expect { apply(c) }.to raise_error(Approvals::ConflictError)
+    end
+  end
+
   describe "§7.4 競合チェック" do
     it "original が現在と一致すれば承認成功（未変更で偽 ConflictError を出さない）" do
       expect { apply(ccr(new_clock_in: Time.utc(2026, 6, 1, 0))) }.not_to raise_error

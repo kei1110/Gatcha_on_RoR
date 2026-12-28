@@ -8,7 +8,14 @@ module Clockings
   # 計算済みレコードのパターンが外れた場合も残置（クリアしない — 2-2 の再計算設計で再訪）。
   # 前提: clock_out 設定済み（working には呼ばない — 2-2 で入口合流する際に明示ガードを追加）
   class Recalculate
+    COLUMNS = %i[actual_work_hours legal_overtime_hours scheduled_overtime_hours deep_night_hours
+                 is_late late_minutes is_early_leave early_leave_minutes].freeze
+
     def self.call(record:) = new(record).call
+
+    # 8 列を一括 NULL（未計算）へ戻す。退勤が未入力に戻った記録に計算値が残ると、
+    # calculated スコープを通って集計に入る
+    def self.clear(record:) = record.update!(COLUMNS.index_with(nil))
 
     def initialize(record)
       @record = record

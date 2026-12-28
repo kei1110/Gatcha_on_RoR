@@ -104,10 +104,51 @@ RSpec.describe ClockChangeRequest do
       expect(build_ccr(attendance_record: leave)).to be_invalid
     end
 
-    it "working 記録（clock_out 無）は拒否・clocked_out は許可" do
-      working = create(:attendance_record, user:, status: :working, work_date: Date.new(2026, 6, 3))
-      expect(build_ccr(attendance_record: working)).to be_invalid
-      expect(build_ccr(attendance_record: record)).to be_valid   # :done = clocked_out
+    describe "退勤が未入力の記録（§6.8 の回復経路）" do
+      let(:clock_in) { Time.utc(2026, 6, 3, 0) }
+      let(:open_record) { create(:attendance_record, user:, work_date: Date.new(2026, 6, 3), clock_in:) }
+
+      around { |ex| travel_to(Time.utc(2026, 6, 5)) { ex.run } }
+
+      it "退勤時刻を入れる申請（clock_out / both）は受け付ける" do
+        expect(build_ccr(attendance_record: open_record, change_type: :clock_out,
+                         new_clock_out: clock_in + 9.hours)).to be_valid
+        expect(build_ccr(attendance_record: open_record, change_type: :both,
+                         new_clock_in: clock_in + 1.hour, new_clock_out: clock_in + 9.hours)).to be_valid
+      end
+
+      it "出勤時刻だけの申請は、退勤が未入力のまま残るため拒否する" do
+        ccr = build_ccr(attendance_record: open_record, change_type: :clock_in, new_clock_in: clock_in + 1.hour)
+        expect(ccr).to be_invalid
+        expect(ccr.errors[:base]).to include(a_string_including("退勤時刻も入力してください"))
+      end
+
+      it "まだ来ていない退勤時刻は拒否する（勤務中の先行入力を防ぐ）" do
+        travel_to(clock_in + 8.hours)
+        expect(build_ccr(attendance_record: open_record, change_type: :clock_out,
+                         new_clock_out: clock_in + 9.hours)).to be_invalid
+        expect(build_ccr(attendance_record: open_record, change_type: :clock_out,
+                         new_clock_out: clock_in + 8.hours)).to be_valid
+      end
+
+      it "打刻のない記録（欠勤・半休のみ）は拒否する" do
+        absent = create(:attendance_record, user:, status: :absent, absence_reason: :illness,
+                        clock_in: nil, work_date: Date.new(2026, 5, 28))
+        half = create(:attendance_record, user:, status: :morning_half, leave_type: create(:leave_type),
+                      clock_in: nil, work_date: Date.new(2026, 6, 2))
+        [ absent, half ].each do |rec|
+          ccr = build_ccr(attendance_record: rec, change_type: :both, new_clock_in: Time.utc(2026, 6, 1, 0),
+                          new_clock_out: Time.utc(2026, 6, 1, 9))
+          expect(ccr).to be_invalid
+          expect(ccr.errors[:attendance_record]).to include(a_string_including("出勤の打刻がない"))
+        end
+      end
+
+      it "申請後に記録の退勤が未入力へ戻っても、既存の申請の状態遷移を妨げない" do
+        ccr = build_ccr(attendance_record: record, change_type: :clock_in).tap(&:save!)
+        record.update!(clock_out: nil, status: :working)
+        expect(ccr.reload).to be_valid
+      end
     end
 
     it "他人の記録は拒否" do

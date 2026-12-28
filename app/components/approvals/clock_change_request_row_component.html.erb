@@ -8,7 +8,7 @@
   <div class="text-sm text-gray-600">
     対象 <%= @ccr.attendance_record.work_date %>：
     出勤 <%= fmt(@ccr.original_clock_in) %> → <%= fmt(@ccr.new_clock_in) || "（変更なし）" %>
-    ／ 退勤 <%= fmt(@ccr.original_clock_out) %> → <%= fmt(@ccr.new_clock_out) || "（変更なし）" %>
+    ／ 退勤 <%= fmt(@ccr.original_clock_out) || "未入力" %> → <%= fmt(@ccr.new_clock_out) || "（変更なし）" %>
     <span class="ml-2"><%= stage_label %></span>
   </div>
   <% if @ccr.reason.present? %>

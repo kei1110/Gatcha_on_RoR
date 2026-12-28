@@ -19,7 +19,7 @@
   </div>
 
   <% if state.status == :clocked_out %>
-    <p class="mt-2 text-sm text-gray-500">時刻の修正は<%= link_to "打刻変更申請", new_clock_change_request_path, class: "text-blue-600 underline" %>で行えます</p>
+    <p class="mt-2 text-sm text-gray-500">時刻の修正は<%= link_to "打刻変更申請", new_clock_change_request_path(attendance_record_id: state.today_record.id), class: "text-blue-600 underline" %>で行えます</p>
   <% end %>
 
   <% if state.unassigned_pattern? %>
@@ -30,7 +30,7 @@
 
   <% if state.stale_working_record %>
     <div class="mt-4 rounded border border-red-400 bg-red-50 p-3 text-sm text-red-800">
-      <%= state.stale_working_record.work_date.strftime("%Y年%-m月%-d日") %> の退勤記録がありません。管理者に連絡してください。
+      <%= state.stale_working_record.work_date.strftime("%Y年%-m月%-d日") %> の退勤記録がありません。<%= link_to "退勤時刻を申請", new_clock_change_request_path(attendance_record_id: state.stale_working_record.id), class: "underline" %>してください。
     </div>
   <% end %>
 </section>

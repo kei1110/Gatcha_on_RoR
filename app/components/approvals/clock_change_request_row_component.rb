@@ -16,6 +16,12 @@ module Approvals
 
     def change_type_label = CHANGE_LABELS.fetch(@ccr.change_type, @ccr.change_type)
 
-    def fmt(time) = time&.in_time_zone(@ccr.organization.time_zone)&.strftime("%H:%M")
+    # 対象日と違う日付は時刻だけだと気づけないため、日付も出す（夜勤の翌朝・日付の入力間違い）
+    def fmt(time)
+      return if time.nil?
+
+      local = time.in_time_zone(@ccr.organization.time_zone)
+      local.strftime(local.to_date == @ccr.attendance_record.work_date ? "%H:%M" : "%-m/%-d %H:%M")
+    end
   end
 end

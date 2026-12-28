@@ -3,6 +3,8 @@
 # 社員の打刻変更申請（2-3 設計 §3.2）。requester=current_user 構造固定。
 # ★new_clock_* は組織 TZ で parse（config.time_zone 未設定＝UTC ゆえ Time.zone.parse は不可）。
 class ClockChangeRequestsController < ApplicationController
+  SELECTABLE_DAYS = 92 # 対象日の選択に出す範囲。退勤が未入力の日はこれより古くても出す
+
   before_action :set_clock_change_request, only: %i[cancel request_withdrawal]
 
   def index
@@ -12,9 +14,14 @@ class ClockChangeRequestsController < ApplicationController
 
   def new
     authorize ClockChangeRequest
+    return render_record_selection if params[:attendance_record_id].blank?
+
     # 本人の記録に限定（has_many 経由 + acts_as_tenant default_scope ＝テナント+本人。他人は 404）
     @attendance_record = current_user.attendance_records.find(params[:attendance_record_id])
-    @clock_change_request = ClockChangeRequest.new(attendance_record: @attendance_record)
+    @clock_change_request = ClockChangeRequest.new(
+      attendance_record: @attendance_record,
+      change_type: @attendance_record.clock_out.nil? ? :clock_out : :clock_in
+    )
   end
 
   def create
@@ -59,6 +66,14 @@ class ClockChangeRequestsController < ApplicationController
   end
 
   private
+
+  # ナビからは対象日が決まらないため、本人の打刻のある日から選んでもらう
+  def render_record_selection
+    records = current_user.attendance_records.where.not(clock_in: nil).where.not(status: :on_leave)
+    @attendance_records = records.where(work_date: (current_user.organization.today - SELECTABLE_DAYS)..)
+                                 .or(records.where(clock_out: nil)).order(work_date: :desc)
+    render :select_record
+  end
 
   def set_clock_change_request
     @clock_change_request = policy_scope(ClockChangeRequest).find(params[:id])
