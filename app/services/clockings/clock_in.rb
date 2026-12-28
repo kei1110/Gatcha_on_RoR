@@ -15,21 +15,25 @@ module Clockings
     def call
       ActsAsTenant.with_tenant(@organization) do
         today = @organization.today
+        # 日付の判定と打刻の時刻に同じ値を使う（ロックを待つ間に終業や 0 時を過ぎても食い違わない）。
+        # サブ秒は切り詰める（1-2 設計 R2 — ClockOut と対）
+        now = Time.current.change(usec: 0)
+        work_date = WorkDate.for(@user, now:)
         Clockings.retry_once_on_conflict do
           AttendanceRecord.transaction do
             open_record = Clockings.lock_open_record(@user, today)
-            record = Clockings.lock_record_for_clock_in(@user, today)
+            record = Clockings.lock_record_for_clock_in(@user, work_date)
             # ガードは Clockings::State と同じ述語（UI とサーバー判定を割らない）
             next failure(:already_clocked_in) if record.nil?
             next failure(:still_working) if Clockings.blocks_clock_in?(open_record)
 
             record.update!(
-              clock_in: Time.current.change(usec: 0), # サブ秒切り詰め（1-2 設計 R2 — ClockOut と対）
+              clock_in: now,
               # パターンスナップショット（SPEC §4.8・§6.1）: 打刻時点で確定し以後の割当変更は当日に
               # 影響しない（不遡及）。未割当は NULL = 1-2 計算スキップ（SPEC §5.4）。
               # active 割当の重複は exclusion constraint（0b-4）で排除済みゆえ高々 1 件
-              work_pattern_id: Clockings.snapshot_pattern_id(@user, today),
-              is_holiday_work: @user.holiday_work_reserved_on?(today)   # 承認済 HWR があれば true（2-4 D1）
+              work_pattern_id: Clockings.snapshot_pattern_id(@user, work_date),
+              is_holiday_work: @user.holiday_work_reserved_on?(work_date)   # 承認済 HWR があれば true（2-4 D1）
             )
             Result.new(success: true, record:, error: nil)
           end

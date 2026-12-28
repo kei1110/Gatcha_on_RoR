@@ -158,7 +158,8 @@ ja:
       empty: 代理打刻の対象者がいません
       clock_in: 代理出勤
       clock_out: 代理退勤
-      done: 本日打刻済
+      done: 打刻済
+      work_date: "いま代理出勤すると、%{date} の勤務として記録されます"
       missed_clock_out: "%{date} の退勤が未入力です。まだ勤務中なら代理退勤、退勤の打刻を忘れたなら代理出勤を選んでください"
       reason: 理由
   leave_request:

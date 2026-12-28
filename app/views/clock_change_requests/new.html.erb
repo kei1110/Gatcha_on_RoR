@@ -3,11 +3,11 @@
 <% tz = current_user.organization.time_zone %>
 <div class="mb-3 text-sm text-gray-600" data-current-times>
   対象 <%= @attendance_record.work_date %>
-  ：現在 出勤 <%= @attendance_record.clock_in&.in_time_zone(tz)&.strftime("%H:%M") %>
-  / 退勤 <%= @attendance_record.clock_out&.in_time_zone(tz)&.strftime("%H:%M") || "未入力" %>
+  ：現在 出勤 <%= t_clock_time(@attendance_record.clock_in, @attendance_record, tz) %>
+  / 退勤 <%= t_clock_time(@attendance_record.clock_out, @attendance_record, tz) || "未入力" %>
 </div>
-<% if @attendance_record.work_date < current_user.organization.today &&
-      Clockings.still_awaiting_clock_out?(@attendance_record, current_user.organization.today) %>
+<% if Clockings.still_awaiting_clock_out?(@attendance_record, current_user.organization.today) &&
+      (@attendance_record.work_date < current_user.organization.today || !Clockings.blocks_clock_in?(@attendance_record)) %>
   <%# この記録にはまだホームから退勤を打てる。申請のあとに退勤を打つと、申請の内容と食い違って承認できなくなる %>
   <p class="mb-3 rounded border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-800">
     <% if Clockings.blocks_clock_in?(@attendance_record) %>

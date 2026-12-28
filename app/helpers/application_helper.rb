@@ -8,6 +8,14 @@ module ApplicationHelper
   # time 型は 2000-01-01 ダミー日付を持つ — 表示は HH:MM に統一（0b-2 設計 §5）
   def t_time(value) = value&.strftime("%H:%M")
 
+  # 打刻の時刻。対象日と違う日付は時刻だけだと気づけないため、日付も出す（夜勤の翌朝、0 時をまたぐ出勤）
+  def t_clock_time(time, record, zone)
+    return if time.nil?
+
+    local = time.in_time_zone(zone)
+    local.strftime(local.to_date == record.work_date ? "%H:%M" : "%-m/%-d %H:%M")
+  end
+
   # enum 生値（annual 等）を画面に露出しない（0b-2 設計 §5）
   def t_system_type(value) = I18n.t("leave_types.system_types.#{value}")
 

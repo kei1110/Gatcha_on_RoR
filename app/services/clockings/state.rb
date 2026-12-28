@@ -2,7 +2,7 @@
 
 module Clockings
   # ホームのヘッダー・ボタン活性・バナー導出（読み取り専用・1-1 設計 §2）。
-  # サービスのガードと同じ述語（awaiting_clock_out・同日行）を共有し UI とサーバー判定を割らない。
+  # サービスのガードと同じ述語（awaiting_clock_out・出勤すると書き込む日の行）を共有し UI とサーバー判定を割らない。
   # クエリは全て user.attendance_records 起点 + with_tenant 自己完結（サービスと同じ規約）
   class State
     def initialize(user:)
@@ -17,7 +17,7 @@ module Clockings
     def status
       if working_record
         :working
-      elsif today_record&.clock_out.present? && !today_record.on_leave?
+      elsif target_record&.clock_out.present? && !target_record.on_leave?
         :clocked_out
       else
         :off_duty
@@ -25,15 +25,18 @@ module Clockings
     end
 
     def can_clock_in?
-      with_tenant { Clockings.can_clock_in?(today_record:, open_record: working_record) }
+      with_tenant { Clockings.can_clock_in?(target_record:, open_record: working_record) }
     end
 
     def can_clock_out? = working_record.present?
 
-    def today_record
-      return @today_record if defined?(@today_record)
+    # いま出勤すると、どの日の勤務になるか（夜勤などでは暦日と違うことがある）
+    def clock_in_date = @clock_in_date ||= WorkDate.for(@user)
 
-      @today_record = with_tenant { @user.attendance_records.find_by(work_date: @today) }
+    def target_record
+      return @target_record if defined?(@target_record)
+
+      @target_record = with_tenant { @user.attendance_records.find_by(work_date: clock_in_date) }
     end
 
     def working_record
@@ -44,6 +47,9 @@ module Clockings
              .order(work_date: :desc).first
       end
     end
+
+    # まだ勤務中とみなす記録の日（カレンダーの色分け用）。次の出勤ができる時刻を過ぎたら退勤忘れとみて nil
+    def working_date = with_tenant { working_record.work_date if Clockings.blocks_clock_in?(working_record) }
 
     # もう退勤を打てない取り残し working = window より前か、後の日に出勤済み（退勤忘れバナー — 労務レビュー反映・ユーザー承認）。
     # 出勤は止めない（打刻ブロック禁止の原則）— 検知バッチと是正経路は 4-2/2-3
@@ -61,7 +67,7 @@ module Clockings
     def unassigned_pattern?
       return @unassigned_pattern if defined?(@unassigned_pattern)
 
-      @unassigned_pattern = with_tenant { @user.user_work_patterns.effective_on(@today).none? }
+      @unassigned_pattern = with_tenant { @user.user_work_patterns.effective_on(clock_in_date).none? }
     end
 
     private

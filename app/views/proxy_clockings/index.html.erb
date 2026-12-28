@@ -17,6 +17,9 @@
               <% if can_clock_out && can_clock_in %>
                 <p class="mb-2 text-gray-600"><%= t(".missed_clock_out", date: l(@open[target.id].work_date)) %></p>
               <% end %>
+              <% if can_clock_in && @work_dates[target.id] != @today %>
+                <p class="mb-2 text-gray-600"><%= t(".work_date", date: l(@work_dates[target.id])) %></p>
+              <% end %>
               <% if can_clock_out %>
                 <%= form_with url: clock_out_proxy_clocking_path(target), method: :post,
                               class: "inline-flex items-center gap-2 justify-end" do %>

@@ -21,6 +21,8 @@
 <% if policy(@summary).submit? && (@summary.aggregating? || @summary.deferred?) %>
   <% if !@period.ended? %>
     <p>締め期間が終わっていません。<%= @period.submittable_from %> から提出できます</p>
+  <% elsif MonthlySummaries::Submit.shift_open?(user: @summary.user, period: @period) %>
+    <p>締め期間の最終日の勤務時間が終わっていません。終業時刻を過ぎてから提出してください</p>
   <% elsif @pending.any? %>
     <p>承認手続き中・申請中の申請があるため提出できません:</p>
     <ul>

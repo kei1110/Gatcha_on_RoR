@@ -6,13 +6,16 @@ class ProxyClockingsController < ApplicationController
   def index
     authorize :proxy_clocking, :index?
     @targets = roster.order(:employee_code).to_a
-    @today = current_user.organization.today
     ids = @targets.map(&:id)
     # 打刻状態を 1 クエリ先読み（per-row N+1 回避・§R-10）
+    @today = current_user.organization.today
     @open = AttendanceRecord.awaiting_clock_out(Clockings.window(@today))
                             .where(user_id: ids).includes(:work_pattern, :organization).index_by(&:user_id)
-    today_records = AttendanceRecord.where(user_id: ids, work_date: @today).index_by(&:user_id)
-    @can_clock_in = ids.select { Clockings.can_clock_in?(today_record: today_records[_1], open_record: @open[_1]) }.to_set
+    @work_dates = Clockings::WorkDate.for_users(current_user.organization, ids)
+    records = AttendanceRecord.where(user_id: ids, work_date: @work_dates.values.uniq).index_by { [ _1.user_id, _1.work_date ] }
+    @can_clock_in = ids.select do |id|
+      Clockings.can_clock_in?(target_record: records[[ id, @work_dates[id] ]], open_record: @open[id])
+    end.to_set
   end
 
   def clock_in

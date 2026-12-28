@@ -11,8 +11,8 @@ RSpec.describe Home::CalendarComponent, type: :component do
     range.index_with { |d| { 6 => :saturday, 7 => :sunday }.fetch(d.cwday, :weekday) }
   end
 
-  def component(records: {}, day_types: default_day_types)
-    described_class.new(month:, today:, records:, day_types:)
+  def component(records: {}, day_types: default_day_types, working_date: today)
+    described_class.new(month:, today:, records:, day_types:, working_date:)
   end
 
   describe "#classify" do
@@ -24,6 +24,12 @@ RSpec.describe Home::CalendarComponent, type: :component do
       c = component(records:)
       expect(c.classify(Date.new(2026, 6, 15))).to eq(:working)
       expect(c.classify(Date.new(2026, 6, 10))).to eq(:stale_working)
+    end
+
+    it "0:00 始業の人が当日の退勤を忘れて夜に出勤したら、翌日を勤務中、当日を退勤忘れとして示す" do
+      records = [ 15, 16 ].to_h { |day| [ Date.new(2026, 6, day), build(:attendance_record, work_date: Date.new(2026, 6, day)) ] }
+      c = component(records:, working_date: Date.new(2026, 6, 16))
+      expect([ 15, 16 ].map { c.classify(Date.new(2026, 6, _1)) }).to eq(%i[stale_working working])
     end
 
     it "半休でも、出勤して退勤が未入力なら勤務中・退勤忘れとして示す" do

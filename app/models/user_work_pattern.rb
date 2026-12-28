@@ -10,7 +10,7 @@ class UserWorkPattern < ApplicationRecord
   belongs_to :user
   belongs_to :work_pattern
 
-  # Phase 1 の打刻時取得（SPEC §4.6「打刻日時点で有効な 1 件」）と未割当バナーの単一ソース。
+  # Phase 1 の打刻時取得（SPEC §4.6「勤務日（work_date）時点で有効な 1 件」）と未割当バナーの単一ソース。
   # この述語を他所に二度書かないこと（定義が割れると Phase 1 接続が穴あきになる）
   scope :effective_on, ->(date) {
     where(active: true)

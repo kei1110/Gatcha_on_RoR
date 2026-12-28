@@ -8,8 +8,8 @@
     <% @attendance_records.each do |record| %>
       <li class="border rounded p-3 mb-2 text-sm">
         <%= link_to new_clock_change_request_path(attendance_record_id: record.id), class: "text-blue-600 underline" do %><%= record.work_date %><% end %>
-        出勤 <%= record.clock_in.in_time_zone(tz).strftime("%H:%M") %>
-        ／ 退勤 <%= record.clock_out&.in_time_zone(tz)&.strftime("%H:%M") || "未入力" %>
+        出勤 <%= t_clock_time(record.clock_in, record, tz) %>
+        ／ 退勤 <%= t_clock_time(record.clock_out, record, tz) || "未入力" %>
       </li>
     <% end %>
   </ul>
