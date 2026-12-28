@@ -14,8 +14,10 @@ class MonthlyAttendanceSummariesController < ApplicationController
     @period = AttendancePeriod.new(organization: current_tenant, year_month: @summary.year_month)
     @pending = MonthlySummaries::PendingRequests.new(user: @summary.user, period: @period)
     # 退勤が未入力の日は集計に入らない（SPEC §6.4: 警告のみ・提出は可能）
-    @open_dates = AttendanceRecord.working.where(user_id: @summary.user_id, work_date: @period.range)
-                                  .order(:work_date).pluck(:work_date)
+    # 条件は日次の退勤漏れ検知と揃える（出勤後に半休が承認された日は半休 status のまま退勤なしになり得る）
+    @open_dates = AttendanceRecord.where(user_id: @summary.user_id, work_date: @period.range,
+                                         status: AttendanceAnomalies::Detector::CLOCK_STATUSES, clock_out: nil)
+                                  .where.not(clock_in: nil).order(:work_date).pluck(:work_date)
   end
 
   def submit

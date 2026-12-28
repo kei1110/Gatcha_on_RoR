@@ -56,13 +56,17 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
       create(:attendance_record, user:, work_date: Date.new(2026, 3, 31), clock_in: Time.utc(2026, 3, 31, 13))
       create(:attendance_record, :done, user:, work_date: Date.new(2026, 3, 30), clock_in: Time.utc(2026, 3, 30, 0))
       create(:attendance_record, user:, work_date: Date.new(2026, 4, 1), clock_in: Time.utc(2026, 3, 31, 15)) # 期間外
+      create(:attendance_record, user:, work_date: Date.new(2026, 3, 27), status: :afternoon_half,
+             leave_type: create(:leave_type), clock_in: Time.utc(2026, 3, 27, 0)) # 出勤後に午後半休が承認された日
+      create(:attendance_record, user:, work_date: Date.new(2026, 3, 26), status: :on_leave,
+             leave_type: create(:leave_type), clock_in: nil) # 打刻のない全休
       create(:attendance_record, user: create(:user), work_date: Date.new(2026, 3, 29)) # 他の社員
       create(:monthly_attendance_summary, user:, year_month: "2026-03")
     end
     get monthly_attendance_summary_path(summary), headers: host_headers
     warning = Nokogiri::HTML(response.body).at_css("#open-attendance-warning")
     expect(warning.text).to include("退勤が未入力の日があります")
-    expect(warning.css("li").map(&:text)).to eq([ "2026-03-31" ])
+    expect(warning.css("li").map(&:text)).to eq([ "2026-03-27", "2026-03-31" ])
 
     patch submit_monthly_attendance_summary_path(summary), headers: host_headers
     expect(summary.reload).to be_submitted
