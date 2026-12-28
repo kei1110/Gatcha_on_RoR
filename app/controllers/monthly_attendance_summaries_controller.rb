@@ -13,6 +13,9 @@ class MonthlyAttendanceSummariesController < ApplicationController
     authorize @summary
     @period = AttendancePeriod.new(organization: current_tenant, year_month: @summary.year_month)
     @pending = MonthlySummaries::PendingRequests.new(user: @summary.user, period: @period)
+    # 退勤が未入力の日は集計に入らない（SPEC §6.4: 警告のみ・提出は可能）
+    @open_dates = AttendanceRecord.working.where(user_id: @summary.user_id, work_date: @period.range)
+                                  .order(:work_date).pluck(:work_date)
   end
 
   def submit

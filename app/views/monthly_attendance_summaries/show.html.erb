@@ -29,6 +29,14 @@
     </ul>
     <%= button_to "提出", submit_monthly_attendance_summary_path(@summary), method: :patch, disabled: true %>
   <% else %>
+    <% if @open_dates.any? %>
+      <div id="open-attendance-warning" class="banner banner-alert">
+        退勤が未入力の日があります。このまま提出すると、次の日の勤務は集計に入りません:
+        <ul>
+          <% @open_dates.each do |date| %><li><%= date %></li><% end %>
+        </ul>
+      </div>
+    <% end %>
     <%= button_to (@summary.deferred? ? "再提出" : "提出"), submit_monthly_attendance_summary_path(@summary), method: :patch %>
   <% end %>
 <% end %>
