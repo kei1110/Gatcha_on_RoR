@@ -517,7 +517,7 @@ polymorphic 関連（`ApprovalAssignment.approvable` / `AttendanceHistory.source
 | withdrawal_reason | text | 撤回理由 |
 | last_stale_notified_on | date | 滞留アラート重複防止 |
 
-**new_entry:** 欠勤日（status=absent）への打刻追加に使用。全休日（on_leave）への追加は禁止（バリデーション）。打刻のない半休日への追加も、`new_entry` と同じく未対応（#48）。
+**new_entry:** 欠勤日（status=absent）への打刻追加に使用。全休日（on_leave）への追加は禁止（バリデーション）。半休日の追加は通常の変更申請で対応。
 **競合チェック:** 承認時に `original_*` と現在の記録値を照合し、不一致なら承認エラー（§7.4）。
 
 ### 4.12 HolidayWorkRequest（休日出勤申請）
