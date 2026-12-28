@@ -6,6 +6,9 @@ module MonthlySummaries
   #    最終日の夜勤がまだ終わっていなければ ShiftNotEndedError（0 時を過ぎた出勤は前日の勤務になる・§6.1）
   # ① 提出前チェック（in-flight 申請があれば ConflictError・再集計の前に fail-closed）
   # ② Aggregate.call（全件再集計・status 非干渉の純関数）→ ③ submit!（同一インスタンス・順序固定）。
+  # ④ 次の期が締まっていれば照合する（期をまたぐ週の時間外は次の期に付くため・CheckOutdated）。
+  #    前の期が提出済みの間はその勤怠を変えられないので、照合は提出のときだけで足りる。
+  # 行は先に古い期から順にロックする。次の期の提出と重なっても、相手の確定を待ってから照合できる。
   # 副作用→遷移の順は §13.6 の唯一の例外（D7: locked 行は再集計しない＝集計は unlocked のうちに）。
   class Submit
     class PeriodNotEndedError < StandardError; end
@@ -25,13 +28,25 @@ module MonthlySummaries
       raise PeriodNotEndedError unless @period.ended?
       raise ShiftNotEndedError if self.class.shift_open?(user: @user, period: @period)
 
-      ActiveRecord::Base.transaction do
+      outdated_next = nil
+      submitted = ActiveRecord::Base.transaction do
+        following = lock_rows[@period.next.label]
         raise Approvals::ConflictError if PendingRequests.new(user: @user, period: @period).any?
 
         summary = Aggregate.call(user: @user, period: @period)
         summary.submit!
+        outdated_next = following if following&.closed? && CheckOutdated.call(summary: following).newly_marked?
         summary
       end
+      NotifyOutdated.call(summary: outdated_next) if outdated_next # commit 後
+      submitted
+    end
+
+    private
+
+    def lock_rows
+      MonthlyAttendanceSummary.where(user: @user, year_month: [ @period.label, @period.next.label ])
+                              .order(:year_month).lock.index_by(&:year_month)
     end
   end
 end

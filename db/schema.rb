@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_07_09_030651) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_28_122646) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "btree_gist"
   enable_extension "pg_catalog.plpgsql"
@@ -239,6 +239,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_07_09_030651) do
     t.bigint "user_id", null: false
     t.integer "work_days", default: 0, null: false
     t.string "year_month", null: false
+    t.timestamptz "recalculation_needed_at"
     t.index ["organization_id", "id"], name: "index_monthly_summaries_org_id", unique: true
     t.index ["organization_id", "user_id", "year_month"], name: "index_monthly_summaries_unique", unique: true
     t.index ["organization_id", "user_id"], name: "index_monthly_summaries_org_user"

@@ -144,6 +144,104 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
     expect(summary.reload).to be_submitted # 遷移していない
   end
 
+  describe "締めた値が現在の記録と一致しないとき" do
+    let(:hr) { ActsAsTenant.with_tenant(org) { create(:user, :hr_admin) } }
+    let(:marked) do
+      ActsAsTenant.with_tenant(org) do
+        create(:monthly_attendance_summary, user: create(:user, name: "不一致花子", employee_code: "E501"), year_month: "2026-04",
+               status: :submitted, total_overtime_hours: 4, recalculation_needed_at: Time.current)
+      end
+    end
+
+    before { sign_in hr }
+
+    def page = Nokogiri::HTML(response.body)
+
+    it "詳細に両方の値を出し、確定ボタンを出さず、差戻しはできる" do
+      get monthly_attendance_summary_path(marked), headers: host_headers
+      expect(page.at_css("#outdated-warning").text).to include("4.0 時間").and include("0.0 時間")
+      expect(response.body).not_to include(finalize_monthly_attendance_summary_path(marked))
+      expect(response.body).to include(defer_monthly_attendance_summary_path(marked))
+    end
+
+    it "一覧に印を出し、一括確定の対象に選ばせない" do
+      fine = ActsAsTenant.with_tenant(org) { create(:monthly_attendance_summary, year_month: "2026-04", status: :submitted) }
+      marked
+      get monthly_attendance_summaries_path, headers: host_headers
+      expect(page.css("tr").find { _1.text.include?("不一致花子") }.text).to include("差戻しが必要")
+      expect(page.css("input[name='summary_ids[]']").map { _1["value"] }).to eq([ fine.id.to_s ])
+    end
+
+    it "確定を送っても拒み、理由を示す" do
+      patch finalize_monthly_attendance_summary_path(marked), headers: host_headers
+      expect(response).to redirect_to(monthly_attendance_summary_path(marked))
+      expect(flash[:alert]).to include("一致しないため、確定できません")
+      expect(marked.reload).to be_submitted
+    end
+
+    it "サマリ CSV は、氏名を示す確認を挟んでから出力する" do
+      ActsAsTenant.with_tenant(org) do
+        create(:monthly_attendance_summary, user: create(:user, name: "一致太郎"), year_month: "2026-04", status: :submitted)
+      end
+      marked
+      get summary_csv_monthly_attendance_summaries_path, params: { year_month: "2026-04" }, headers: host_headers
+      expect(response.media_type).to eq("text/html")
+      expect(page.at_css("#outdated-summaries").text).to include("E501 不一致花子")
+      expect(page.at_css("#outdated-summaries").text).not_to include("一致太郎")
+
+      get page.css("a").find { _1.text.include?("このまま CSV") }["href"], headers: host_headers
+      expect(response.media_type).to eq("text/csv")
+      expect(response.body).to include("E501")
+    end
+
+    it "別の月に該当者がいても、確認は挟まない" do
+      marked
+      get summary_csv_monthly_attendance_summaries_path, params: { year_month: "2026-03" }, headers: host_headers
+      expect(response.media_type).to eq("text/csv")
+    end
+
+    it "部下以外の該当者は、上長の確認画面に出さない" do
+      manager = ActsAsTenant.with_tenant(org) { create(:user, :manager_role) }
+      marked
+      sign_in manager
+      get summary_csv_monthly_attendance_summaries_path, params: { year_month: "2026-04" }, headers: host_headers
+      expect(response.media_type).to eq("text/csv")
+      expect(response.body).not_to include("不一致花子")
+    end
+  end
+
+  describe "前の期が未提出のまま、提出済みになっているとき" do
+    before { sign_in ActsAsTenant.with_tenant(org) { create(:user, :hr_admin) } }
+
+    def create_pair(previous_status, month: "2026-04", previous: "2026-03", **attrs)
+      ActsAsTenant.with_tenant(org) do
+        create(:monthly_attendance_summary, user:, year_month: previous, status: previous_status, **attrs)
+        create(:monthly_attendance_summary, user:, year_month: month, status: :submitted)
+      end
+    end
+
+    def warned?(summary)
+      get monthly_attendance_summary_path(summary), headers: host_headers
+      detail = Nokogiri::HTML(response.body).at_css("#unsettled-warning").present?
+      get monthly_attendance_summaries_path, headers: host_headers
+      list = Nokogiri::HTML(response.body).css("td").any? { _1.text.strip == "前の期が未提出" }
+      expect(list).to eq(detail)
+      detail
+    end
+
+    it "差戻し中なら、詳細と一覧で警告する" do
+      expect(warned?(create_pair(:deferred, deferral_reason: "x"))).to be(true)
+    end
+
+    it "前の期が提出済みなら警告しない" do
+      expect(warned?(create_pair(:submitted))).to be(false)
+    end
+
+    it "期初が日曜（またぐ週がない）なら警告しない" do
+      expect(warned?(create_pair(:aggregating, previous: "2026-02", month: "2026-03"))).to be(false) # 3/1 は日曜
+    end
+  end
+
   describe "一括確定" do
     let(:manager) { ActsAsTenant.with_tenant(org) { create(:user, :manager_role) } }
     let(:sub) { ActsAsTenant.with_tenant(org) { create(:user, manager:) } }

@@ -1,0 +1,12 @@
+<h1><%= @year_month %> の月次サマリ CSV</h1>
+<div id="outdated-summaries" class="banner banner-alert">
+  次の社員は、総残業が現在の記録と一致しません。このまま出力すると、締めたときの古い値が CSV に入ります:
+  <ul>
+    <% @outdated.each do |s| %>
+      <li><%= link_to "#{s.user.employee_code} #{s.user.name}", monthly_attendance_summary_path(s) %></li>
+    <% end %>
+  </ul>
+  差し戻して再提出すると、値が更新されます。
+</div>
+<p><%= link_to "このまま CSV をダウンロード", summary_csv_monthly_attendance_summaries_path(year_month: @year_month, confirmed: 1), data: { turbo: false } %></p>
+<p><%= link_to "月次締めへ戻る", monthly_attendance_summaries_path %></p>
