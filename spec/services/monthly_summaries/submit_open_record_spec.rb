@@ -99,6 +99,28 @@ RSpec.describe MonthlySummaries::Submit, "退勤を打てる記録が残って�
     expect { submit("08-01 09:10") }.to raise_error(Approvals::ConflictError)
   end
 
+  it "打刻変更の申請が却下か取消になったら、また退勤を待つ" do
+    record = clocked_in("07-31", "07-31 09:00")
+    %i[rejected canceled].each do |approval_status|
+      travel_to(at("08-01 09:00")) do
+        create(:clock_change_request, requester: user, attendance_record: record, change_type: :clock_out,
+                                      new_clock_in: nil, new_clock_out: at("07-31 18:00"), approval_status:)
+      end
+      expect_to_wait("08-01 09:10")
+    end
+  end
+
+  it "翌日が全休でも待たせる（休暇だけの日は、次の出勤に数えない）" do
+    clocked_in("07-31", "07-31 09:00")
+    create(:attendance_record, user:, work_date: "2026-08-01", clock_in: nil, status: :on_leave, leave_type: create(:leave_type, organization: org))
+    expect_to_wait("08-01 09:00")
+  end
+
+  it "出勤したあとで全休が承認された日は、退勤を打てないので待たせない" do
+    clocked_in("07-31", "07-31 09:00", status: :on_leave, leave_type: create(:leave_type, organization: org))
+    expect(submit("08-01 09:00")).to be_submitted
+  end
+
   describe "退勤済みなのに労働時間が計算されていない日" do
     before { clocked_in("07-31", "07-31 09:00", status: :clocked_out, clock_out: at("07-31 18:00")) }
 
