@@ -995,7 +995,7 @@ CCR 承認時、`original_clock_in/out` と現在の `AttendanceRecord` 値を�
 
 | 操作 | 処理 |
 |------|------|
-| 撤回申請（申請者） | `withdrawal_reason` 必須 → status: withdrawal_requested → 管理者へ通知。`withdrawal_requested` 状態では承認イベントを**未定義**とし、承認エンジンの再起動を `InvalidTransition` で構造的に防ぐ（「ガード」ではなくイベント未定義で表現） |
+| 撤回申請（申請者） | `withdrawal_reason` 必須（ClockChangeRequest は、対象日が全休の間は受け付けない。先に休暇を撤回する） → status: withdrawal_requested → 管理者へ通知。`withdrawal_requested` 状態では承認イベントを**未定義**とし、承認エンジンの再起動を `InvalidTransition` で構造的に防ぐ（「ガード」ではなくイベント未定義で表現） |
 | 撤回承認（管理者） | status: withdrawn → 復元処理（下記） |
 | 撤回却下（管理者） | status: approved に戻す → 申請者へ却下理由通知 |
 
@@ -1013,7 +1013,7 @@ CCR 承認時、`original_clock_in/out` と現在の `AttendanceRecord` 値を�
 - status も `leave_type_id` も既に一致する日は書き込まない（append-only の台帳に「起きていない貼り直し」の行を残さない）
 
 **生存申請が 2 件以上の日は現状維持**とする（所有者を一意に決められないため）。この場合 `AttendanceRecord` は撤回された申請の属性を保持し続け、残高だけが返却されるため、**§8.6 が過大（＝取得義務の充足を水増しする危険側）に振れ得る**。同一日の重複申請を許す点そのものと併せて別途の設計課題とし、v1 は受容する。
-**ClockChangeRequest 撤回の復元処理:** 現在の打刻時刻が承認で適用した値（`new_*`）と一致することを確認し（不一致なら競合エラーで撤回承認ごと取り消す）、申請に保存した `original_*` へ復元、各種再計算（退勤が未入力に戻るなら `working`・未計算へ戻す）、`AttendanceHistory`（clock_change_withdrawn）記録。
+**ClockChangeRequest 撤回の復元処理:** 現在の打刻時刻が承認で適用した値（`new_*`）と一致し、全休になっていないことを確認し（どちらかに反すれば競合エラーで撤回承認ごと取り消す）、申請に保存した `original_*` へ復元、各種再計算（退勤が未入力に戻るなら `working`・未計算へ戻す）、`AttendanceHistory`（clock_change_withdrawn）記録。
 **制限:** submitted / finalized 月への撤回申請は §6.7 に従い制限。
 
 > **撤回却下（→approved 復帰）では承認副作用を再発火させない。** AASM の `after` 副作用は**イベント単位**に紐付け、`reject_withdrawal`（approved へ戻す）には副作用を付けない（残高二重加算・履歴二重記録の防止）。詳細は §13。

@@ -61,7 +61,7 @@ RSpec.describe "ProxyClockings", type: :request do
                  clock_in: Time.utc(2026, 6, 2, 0), clock_out: Time.current)
         end
         get proxy_clockings_path
-        expect(response.body).to include(sub.name)
+        expect(response.body).to include("本日打刻済")
         expect(response.body).not_to include(clock_out_proxy_clocking_path(sub))
       end
     end

@@ -76,7 +76,11 @@ class ClockChangeRequest < ApplicationRecord
   def target_record_not_on_leave
     return unless attendance_record&.on_leave?
 
-    errors.add(:attendance_record, "は全休日のため打刻変更できません")
+    if withdrawal_requested?
+      errors.add(:base, "全休日のため撤回を申請できません。先に休暇を撤回してください")
+    else
+      errors.add(:attendance_record, "は全休日のため打刻変更できません")
+    end
   end
 
   # 打刻のない記録（欠勤・半休のみ）への追加は new_entry の領分（未実装 #48）

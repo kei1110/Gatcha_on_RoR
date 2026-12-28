@@ -59,7 +59,7 @@ RSpec.describe ClockChangeRequests::Withdraw do
       ccr.update!(approval_status: :approved, withdrawal_reason: nil)
       record.update!(status: :on_leave, leave_type: create(:leave_type))
       expect { Approvals::RequestWithdrawal.call(approvable: ccr.reload, requester: user, reason: "誤申請") }
-        .to raise_error(ActiveRecord::RecordInvalid)
+        .to raise_error(ActiveRecord::RecordInvalid, /全休日のため撤回を申請できません/)
       expect(ccr.reload).to be_approved.and be_no_prior_withdrawal_round
     end
 
@@ -67,6 +67,7 @@ RSpec.describe ClockChangeRequests::Withdraw do
       ccr.update!(approval_status: :approved, withdrawal_reason: nil)
       Approvals::RequestWithdrawal.call(approvable: ccr.reload, requester: user, reason: "誤申請")
       record.update!(status: :on_leave, leave_type: create(:leave_type))
+      expect(ccr.reload).to be_valid
       Approvals::Reject.call(approvable: ccr.reload, approver:, comment: "全休のため")
       expect(ccr.reload).to be_approved
     end
