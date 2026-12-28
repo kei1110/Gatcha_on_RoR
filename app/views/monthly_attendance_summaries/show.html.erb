@@ -46,7 +46,7 @@
       <% @pending.not_started.each do |r| %><li><%= @open_record ? "申請中" : "申請中（キャンセルで提出可）" %>: <%= r.class.model_name.human %> #<%= r.id %></li><% end %>
     </ul>
     <% if @open_record && @pending.clock_change_for?(@open_record) %>
-      <p>承認を待つ間、<%= @open_record.work_date %> の勤務の「退勤」は押さないでください。押すと承認できなくなります。まだ勤務中なら、申請を取り消し、終わったときに退勤を打刻してください</p>
+      <p>承認を待つ間、<%= @open_record.work_date %> の勤務の「退勤」は押さないでください。押すと承認できなくなります。まだ勤務中なら、<%= "本人が" unless @summary.user == current_user %>申請を取り消し、終わったときに退勤を打刻してください</p>
     <% end %>
     <%= button_to "提出", submit_monthly_attendance_summary_path(@summary), method: :patch, disabled: true %>
   <% elsif @open_record %>

@@ -66,7 +66,7 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
     end
     get monthly_attendance_summary_path(summary), headers: host_headers
     warning = Nokogiri::HTML(response.body).at_css("#uncounted-warning")
-    expect(warning.css("li").map(&:text)).to match([ a_string_including("2026-03-27: 退勤が未入力", "打刻変更を申請してください"),
+    expect(warning.css("li").map(&:text)).to match([ a_string_including("2026-03-27: 退勤が未入力", "打刻変更を申請してください", "勤務パターンも未割当"),
                                                      a_string_including("2026-03-30: 勤務パターンが未割当"),
                                                      a_string_including("2026-03-31: 退勤が未入力") ])
 
@@ -77,7 +77,7 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
     sign_in user.manager # 確定する人にも見せる
     get monthly_attendance_summary_path(summary), headers: host_headers
     warning = Nokogiri::HTML(response.body).at_css("#uncounted-warning")
-    expect(warning.text).to include("この集計に入っていません", "差し戻してから本人が打刻変更を申請")
+    expect(warning.text).to include("この集計に入っていません", "上長か人事が差し戻してから、本人が打刻変更を申請")
     expect(warning.css("li").map { _1.text[0, 10] }).to eq(%w[2026-03-27 2026-03-30 2026-03-31])
   end
 
@@ -137,7 +137,7 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
       expect(page.at_css("#uncounted-warning").text).to include("提出のときに計算し直します")
       summary.update!(status: :submitted)
       get monthly_attendance_summary_path(summary), headers: host_headers
-      expect(page.at_css("#uncounted-warning").text).to include("差し戻して再提出すると計算し直します")
+      expect(page.at_css("#uncounted-warning").text).to include("上長か人事が差し戻し、再提出すると計算し直します")
     end
 
     it "退勤時刻を申請中なら、申請を促さず、退勤を押さないよう示す" do

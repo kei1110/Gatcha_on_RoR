@@ -65,6 +65,7 @@ module MonthlySummaries
     # 提出は submit! が拒むので、一緒に巻き戻る。外で行うと、集計から漏れたまま画面の警告だけが消える
     def calculate_missing_hours
       @user.attendance_records.uncounted.where(work_date: @period.range).where.not(clock_out: nil).where.not(work_pattern_id: nil)
+           .order(:work_date) # 休暇の承認と同じく、古い日からロックする
            .each { Clockings.recalculate_safely(_1) }
     end
 
