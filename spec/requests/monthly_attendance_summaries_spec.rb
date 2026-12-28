@@ -195,6 +195,16 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
       expect(page.css("input[name='summary_ids[]']").map { _1["value"] }).to include(summary.id.to_s)
     end
 
+    it "社員ごとに、本人の日だけを示す" do
+      other = ActsAsTenant.with_tenant(org) { create(:user, name: "別人次郎", manager:) }
+      close(other, "2026-03")
+      work(member, "2026-03-31")
+      work(other, "2026-03-05")
+      csv
+      expect(page.css("#uncounted-summaries li").map { _1.text.squish })
+        .to contain_exactly(a_string_matching(/漏れ太郎（2026-03-31）/), a_string_matching(/別人次郎（2026-03-05）/))
+    end
+
     it "一覧で、不一致の印と並べて示す" do
       work(member, "2026-03-31")
       summary.update!(recalculation_needed_at: Time.current)
