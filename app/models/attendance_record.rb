@@ -67,6 +67,11 @@ class AttendanceRecord < ApplicationRecord
   # `where(is_late: false)` は SQL 3 値論理で NULL（未計算）行を黙って落とす（1-2 設計 R9）
   scope :calculated, -> { where.not(actual_work_hours: nil) }
 
+  # 出勤したのに、労働時間が計算されていない記録。月次の集計に入らない（退勤が未入力・勤務パターンが未割当・計算の失敗）
+  scope :uncounted, -> {
+    where(status: WORKING_STATUSES + %w[clocked_out], actual_work_hours: nil).where.not(clock_in: nil)
+  }
+
   validates :work_date, presence: true
   validates :clock_in, presence: true, unless: :clockless_status?
   validates :actual_work_hours, :legal_overtime_hours, :scheduled_overtime_hours,
@@ -84,6 +89,13 @@ class AttendanceRecord < ApplicationRecord
 
   # 半休の承認で先に作られた、まだ出勤していない記録か。出勤打刻はこの行へ時刻を埋める
   def awaiting_clock_in? = HALF_DAY_STATUSES.include?(status) && clock_in.nil?
+
+  # 集計に入らない理由（uncounted の記録に使う）
+  def uncounted_reason
+    return :clock_out_missing if clock_out.nil?
+
+    work_pattern_id.nil? ? :pattern_unassigned : :not_calculated
+  end
 
   # 退勤したときの status。半休は維持する（休暇の事実と半休の計算を失わない）
   def status_after_clock_out = working? ? "clocked_out" : status

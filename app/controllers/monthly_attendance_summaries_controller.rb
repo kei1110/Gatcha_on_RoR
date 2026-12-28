@@ -17,11 +17,8 @@ class MonthlyAttendanceSummariesController < ApplicationController
     @current_overtime_hours = @summary.current_overtime_hours if @summary.closed? && @summary.recalculation_needed?
     @outdated = @current_overtime_hours.present? && @current_overtime_hours != @summary.total_overtime_hours
     @previous = policy_scope(MonthlyAttendanceSummary).find_by(user_id: @summary.user_id, year_month: @period.prev.label)
-    # 退勤が未入力の日は集計に入らない（SPEC §6.4: 警告のみ・提出は可能）
-    # 条件は日次の退勤漏れ検知と揃える（出勤後に半休が承認された日は半休 status のまま退勤なしになり得る）
-    @open_dates = AttendanceRecord.where(user_id: @summary.user_id, work_date: @period.range,
-                                         status: AttendanceAnomalies::Detector::CLOCK_STATUSES, clock_out: nil)
-                                  .where.not(clock_in: nil).order(:work_date).pluck(:work_date)
+    @uncounted = @summary.user.attendance_records.uncounted.where(work_date: @period.range).order(:work_date).to_a
+    @open_record = MonthlySummaries::Submit.open_record(user: @summary.user, period: @period)
   end
 
   def submit
@@ -35,6 +32,9 @@ class MonthlyAttendanceSummariesController < ApplicationController
   rescue MonthlySummaries::Submit::ShiftNotEndedError
     redirect_to monthly_attendance_summary_path(@summary), status: :see_other,
                 alert: "締め期間の最終日の勤務時間が終わっていません。終業時刻を過ぎてから提出してください"
+  rescue MonthlySummaries::Submit::ClockOutPendingError
+    redirect_to monthly_attendance_summary_path(@summary), status: :see_other,
+                alert: "退勤が記録されていない日があるため、まだ提出できません"
   rescue Approvals::ConflictError
     redirect_to monthly_attendance_summary_path(@summary), status: :see_other,
                 alert: "承認手続き中の申請があります。完了またはキャンセル後に提出してください"

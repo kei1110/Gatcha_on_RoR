@@ -1,0 +1,8 @@
+<div id="uncounted-warning" class="banner banner-alert">
+  <%= summary.closed? ? "以下の日の勤務は、この集計に入っていません:" : "以下の日の勤務は、このままでは集計に入りません:" %>
+  <ul>
+    <% records.each do |r| %>
+      <li><%= r.work_date %>: <%= uncounted_note(r, summary) %></li>
+    <% end %>
+  </ul>
+</div>

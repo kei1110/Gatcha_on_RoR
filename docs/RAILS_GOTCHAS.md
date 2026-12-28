@@ -144,6 +144,13 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 
 ## テスト基盤
 
+### `sign_in` は次のリクエストまで積まれる — 先に積んだ人を無効にすると、後から別の人で入れない
+
+- **WHAT**: `before` で社員に `sign_in` し、example の中でその社員を無効にしてから人事で `sign_in` すると、人事のリクエストが 302 でログイン画面へ飛ぶ。間に `sign_out` を足しても同じ
+- **WHY**: `sign_in`（Warden の `login_as`）も `sign_out` も、次のリクエストの冒頭で積んだ順に実行される。先頭の「無効な社員のログイン」で Devise の `activatable` フックが `throw :warden` し、残りは実行されない
+- **HOW**: 人事で `sign_in` して 1 回リクエストを通してから、社員を無効にする
+- verified: 2026-12-29（PR #95・devise と warden のソースで確認）
+
 ### `sign_in` / `login_as` は本物のセッション復元経路を踏まない
 
 - **WHAT**: Devise/Warden のテストヘルパは user を直接 set するため、`serialize_from_session`（cookie からの復元）のバグはヘルパ経由 1 リクエスト目では**絶対に再現しない**
@@ -367,6 +374,12 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 - verified: Rails 8.1.3 / 2026-07-23（4-2c-3b Task 7・task-reviewer が「includes は user までで organization は preload しない」と指摘・current_user.organization への 1 行置換で解消）
 
 ---
+
+### 状態遷移の前の書き込みを tx の外に置くと、遷移が拒まれても残る（verified 2026-12-29）
+
+- **WHAT**: 締めの提出で、未計算の日の計算し直しを tx の外（`submit!` の前）に置いた。提出済みの締めへもう一度提出が届くと、`submit!` は拒むのに勤怠の計算だけが commit される。集計は欠けたまま「集計に入っていない日」の警告が消える
+- **WHY**: 状態を確かめるのは遷移のイベントだけで、policy も controller も見ていない。「例外を握る処理は tx の外へ」の定石だけに従うと、拒まれる場合の巻き戻しから外れる
+- **HOW**: 遷移と同じ tx に入れる。中で例外を握るなら savepoint（`requires_new: true`）で囲み、`rescue` をその外側に置く（`Clockings.recalculate_safely`）。spec は、締めた期へ提出して拒まれ、かつ勤怠が変わらないことを見る
 
 ### commit 後の再計算は、手元のオブジェクトでなくロックして読み直した行から行う（verified 2026-12-28）
 
