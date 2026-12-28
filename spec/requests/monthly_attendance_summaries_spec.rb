@@ -154,6 +154,108 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
     end
   end
 
+  describe "集計に入っていない日がある社員" do
+    let(:manager) { ActsAsTenant.with_tenant(org) { create(:user, :manager_role) } }
+    let(:member) { ActsAsTenant.with_tenant(org) { create(:user, name: "漏れ太郎", manager:) } }
+    let!(:summary) { close(member, "2026-03") }
+
+    def page = Nokogiri::HTML(response.body)
+
+    def close(who, month, status: :submitted)
+      ActsAsTenant.with_tenant(org) { create(:monthly_attendance_summary, user: who, year_month: month, status:) }
+    end
+
+    # hours を渡さなければ、退勤が未入力の日
+    def work(who, date, hours: nil)
+      ActsAsTenant.with_tenant(who.organization) do
+        clock_in = Time.utc(*date.split("-").map(&:to_i), 0)
+        create(:attendance_record, *(:done if hours), user: who, work_date: date, clock_in:, actual_work_hours: hours)
+      end
+    end
+
+    def csv(**params)
+      get summary_csv_monthly_attendance_summaries_path, params: { year_month: "2026-03", **params }, headers: host_headers
+    end
+
+    def notes
+      get monthly_attendance_summaries_path, headers: host_headers
+      page.css("tbody tr").to_h { |tr| [ tr.css("td")[1..2].map { _1.text.split.last }.join(" "), tr.css("td")[4].text.squish ] }
+    end
+
+    before { sign_in manager }
+
+    it "一覧に日数を示す（締め期間の外と、計算済みの日は数えない）。確定は止めない" do
+      work(member, "2026-03-01")
+      work(member, "2026-03-31")
+      work(member, "2026-03-10", hours: 8)
+      work(member, "2026-04-01")
+      close(member, "2026-02")
+      close(member, "2026-04", status: :aggregating)
+      expect(notes).to eq("漏れ太郎 2026-02" => "", "漏れ太郎 2026-03" => "集計に入っていない日が 2 日", "漏れ太郎 2026-04" => "")
+      expect(page.css("input[name='summary_ids[]']").map { _1["value"] }).to include(summary.id.to_s)
+    end
+
+    it "一覧で、不一致の印と並べて示す" do
+      work(member, "2026-03-31")
+      summary.update!(recalculation_needed_at: Time.current)
+      expect(notes["漏れ太郎 2026-03"]).to eq("照合時に記録と不一致 集計に入っていない日が 1 日")
+    end
+
+    it "人数が増えても、一覧の問い合わせは増えない" do
+      count = lambda do
+        n = 0
+        ActiveSupport::Notifications.subscribed(->(*) { n += 1 }, "sql.active_record") { notes }
+        n
+      end
+      work(member, "2026-03-31")
+      notes
+      before = count.call
+      3.times do
+        other = ActsAsTenant.with_tenant(org) { create(:user, manager:) }
+        close(other, "2026-03")
+        work(other, "2026-03-31")
+      end
+      expect(count.call).to eq(before)
+    end
+
+    it "サマリ CSV の前に、日付とともに示す。確認すれば出力でき、日が増えたらもう一度確認する" do
+      work(member, "2026-03-31")
+      csv
+      expect(page.css("#uncounted-summaries li").map { _1.text.squish }).to contain_exactly(a_string_including("漏れ太郎", "2026-03-31"))
+      confirmed = Rack::Utils.parse_query(URI(page.css("a").find { _1.text.include?("このまま CSV") }["href"]).query)["confirmed"]
+      csv(confirmed:)
+      expect(response.media_type).to eq("text/csv")
+      work(member, "2026-03-30")
+      csv(confirmed:)
+      expect(response.media_type).to eq("text/html")
+    end
+
+    it "差戻し中や不一致の枠と重なっても示す" do
+      work(member, "2026-03-31")
+      summary.update!(status: :deferred, deferral_reason: "確認")
+      csv
+      expect(page.at_css("#deferred-summaries").text).to include("漏れ太郎")
+      expect(page.at_css("#uncounted-summaries").text).to include("漏れ太郎")
+    end
+
+    it "部下以外と他組織の社員は、一覧にも確認画面にも出さない" do
+      outsider = ActsAsTenant.with_tenant(org) { create(:user, name: "部下以外") }
+      close(outsider, "2026-03")
+      work(outsider, "2026-03-31")
+      other_org = create(:organization)
+      ActsAsTenant.with_tenant(other_org) do
+        foreigner = create(:user, name: "他社四郎")
+        create(:monthly_attendance_summary, user: foreigner, year_month: "2026-03", status: :submitted)
+        work(foreigner, "2026-03-31")
+      end
+      expect(notes).to eq("漏れ太郎 2026-03" => "")
+      csv
+      expect(response.media_type).to eq("text/csv")
+      expect(response.body).to include("漏れ太郎")
+      expect(response.body).not_to include("部下以外")
+    end
+  end
+
   it "退勤がすべて入力済みで計算済みなら警告しない" do
     summary = ActsAsTenant.with_tenant(org) do
       create(:attendance_record, :done, user:, work_date: Date.new(2026, 3, 30), clock_in: Time.utc(2026, 3, 30, 0), actual_work_hours: 8)

@@ -29,5 +29,15 @@
     </ul>
   </div>
 <% end %>
+<% if @uncounted.any? %>
+  <div id="uncounted-summaries" class="banner banner-alert">
+    次の社員には、出勤したのに集計に入っていない日があります。このまま出力すると、その日の労働時間は CSV に入りません。理由と直し方は、それぞれの締めの詳細に出ます:
+    <ul>
+      <% @uncounted.each do |s| %>
+        <li><%= link_to "#{s.user.employee_code} #{s.user.name}", monthly_attendance_summary_path(s) %>（<%= @uncounted_dates[s.id].join("、") %>）</li>
+      <% end %>
+    </ul>
+  </div>
+<% end %>
 <p><%= link_to "このまま CSV をダウンロード", summary_csv_monthly_attendance_summaries_path(year_month: @year_month, confirmed: @confirmation), data: { turbo: false } %></p>
 <p><%= link_to "月次締めへ戻る", monthly_attendance_summaries_path %></p>
