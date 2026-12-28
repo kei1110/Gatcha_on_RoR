@@ -31,7 +31,7 @@
   <% else %>
     <% if @open_dates.any? %>
       <div id="open-attendance-warning" class="banner banner-alert">
-        退勤が未入力の日があります。このまま提出すると、次の日の勤務は集計に入りません:
+        退勤が未入力の日があります。このまま提出すると、以下の日の勤務は集計に入りません:
         <ul>
           <% @open_dates.each do |date| %><li><%= date %></li><% end %>
         </ul>
