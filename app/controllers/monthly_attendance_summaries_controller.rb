@@ -6,7 +6,7 @@ class MonthlyAttendanceSummariesController < ApplicationController
 
   def index
     authorize MonthlyAttendanceSummary
-    @summaries = policy_scope(MonthlyAttendanceSummary).order(year_month: :desc)
+    @summaries = policy_scope(MonthlyAttendanceSummary).includes(:user).order(year_month: :desc, user_id: :asc)
   end
 
   def show
@@ -60,7 +60,8 @@ class MonthlyAttendanceSummariesController < ApplicationController
   def summary_csv
     authorize MonthlyAttendanceSummary, :summary_csv?
     period = AttendancePeriod.new(organization: current_tenant, year_month: params[:year_month])
-    summaries = policy_scope(MonthlyAttendanceSummary)
+    # 集計中の行は値が未計算（0）ゆえ給与用 CSV に出さない（日次バッチが全員分を作る・§13.4）
+    summaries = policy_scope(MonthlyAttendanceSummary).where.not(status: :aggregating)
                   .where(year_month: period.label).includes(:user).order(:user_id).to_a
     stream_csv(MonthlySummaries::Csv::SummaryExporter.call(summaries:),
                "monthly_summary_#{period.label}.csv")

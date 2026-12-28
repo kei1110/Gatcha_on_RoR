@@ -1,16 +1,20 @@
-<h1><%= @summary.year_month %> の締め</h1>
+<h1><%= @summary.user.name %> さんの <%= @summary.year_month %> の締め</h1>
 <p>状態: <%= t("activerecord.attributes.monthly_attendance_summary.statuses.#{@summary.status}", default: @summary.status) %></p>
 
 <% if @summary.deferred? && @summary.deferral_reason.present? %>
   <div class="banner banner-alert">差戻し理由: <%= @summary.deferral_reason %></div>
 <% end %>
 
+<% if @summary.aggregating? %>
+  <p>集計値は提出時に集計します。提出前の打刻は日別明細 CSV で確認できます。</p>
+<% else %>
 <dl>
   <dt>実出勤日数</dt><dd><%= @summary.work_days %></dd>
   <dt>総労働時間</dt><dd><%= @summary.total_work_hours %></dd>
   <dt>総残業</dt><dd><%= @summary.total_overtime_hours %></dd>
   <dt>深夜</dt><dd><%= @summary.total_deep_night_hours %></dd>
 </dl>
+<% end %>
 
 <p><%= link_to "日別明細 CSV をダウンロード", detail_csv_monthly_attendance_summary_path(@summary), data: { turbo: false } %></p>
 
