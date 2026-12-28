@@ -1,10 +1,10 @@
 <h1><%= @year_month %> の月次サマリ CSV</h1>
 <% if @outdated.any? %>
   <div id="outdated-summaries" class="banner banner-alert">
-    次の社員は、総残業が現在の記録と一致しません。このまま出力すると、締めたときの値が CSV に入ります:
+    次の社員は、照合したときに総残業が記録と一致しませんでした。このまま出力すると、締めたときの値が CSV に入ります:
     <ul>
       <% @outdated.each do |s| %>
-        <li><%= link_to "#{s.user.employee_code} #{s.user.name}", monthly_attendance_summary_path(s) %></li>
+        <li><%= link_to "#{s.user.employee_code} #{s.user.name}", monthly_attendance_summary_path(s) %><%= "（差戻し中・再提出待ち）" if s.deferred? %></li>
       <% end %>
     </ul>
   </div>

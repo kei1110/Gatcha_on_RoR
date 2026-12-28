@@ -172,6 +172,23 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
       expect(page.css("input[name='summary_ids[]']").map { _1["value"] }).to eq([ fine.id.to_s ])
     end
 
+    it "上長の一覧には、部下以外と他組織の印を出さない" do
+      manager = ActsAsTenant.with_tenant(org) { create(:user, :manager_role) }
+      ActsAsTenant.with_tenant(create(:organization)) do
+        create(:monthly_attendance_summary, status: :submitted, recalculation_needed_at: Time.current)
+      end
+      marked
+      sign_in manager
+      get monthly_attendance_summaries_path, headers: host_headers
+      expect(response.body).not_to include("現在の記録と不一致")
+    end
+
+    it "差戻し中の社員は、サマリ CSV の確認画面で再提出待ちと示す" do
+      marked.update!(status: :deferred, deferral_reason: "確認")
+      get summary_csv_monthly_attendance_summaries_path, params: { year_month: "2026-04" }, headers: host_headers
+      expect(page.at_css("#outdated-summaries").text).to include("差戻し中")
+    end
+
     it "差し戻した後は、一覧に不一致と出さない" do
       marked.update!(status: :deferred, deferral_reason: "確認")
       get monthly_attendance_summaries_path, headers: host_headers

@@ -25,6 +25,8 @@ module MonthlySummaries
     end
 
     def call
+      # 別の組織の文脈では次の期の行が見えず、照合を黙って飛ばすため（§3.6）
+      raise ArgumentError, "社員の組織の with_tenant 内で呼ぶこと" unless ActsAsTenant.current_tenant&.id == @user.organization_id
       raise PeriodNotEndedError unless @period.ended?
       raise ShiftNotEndedError if self.class.shift_open?(user: @user, period: @period)
 
