@@ -59,6 +59,29 @@ RSpec.describe "Home", type: :request do
     end
   end
 
+  it "半休: ホームから出勤と退勤を打刻でき、退勤後は打刻変更申請へ案内する" do
+    record = ActsAsTenant.with_tenant(org) do
+      create(:attendance_record, user:, work_date: Date.new(2026, 6, 1), status: :morning_half, clock_in: nil)
+    end
+    buttons = -> { Nokogiri::HTML(response.body).css("button").to_h { [ _1.text.strip, _1.key?("disabled") ] } }
+    host! tenant_host(org)
+    travel_to Time.utc(2026, 6, 1, 4) do
+      visit_home
+      expect(buttons.call).to include("出勤" => false, "退勤" => true)
+      post clock_in_clocking_path
+      visit_home
+      expect(response.body).to include("出勤中")
+      expect(buttons.call).to include("出勤" => true, "退勤" => false)
+    end
+    travel_to Time.utc(2026, 6, 1, 9) do
+      sign_in user # 時間が空くとセッションが切れる
+      post clock_out_clocking_path
+      visit_home
+      expect(response.body).to include("退勤済", new_clock_change_request_path(attendance_record_id: record.id))
+      expect(buttons.call).to include("出勤" => true, "退勤" => true)
+    end
+  end
+
   it "退勤忘れ: window 外の取り残し working で警告バナー" do
     ActsAsTenant.with_tenant(org) do
       create(:attendance_record, user:, work_date: Date.new(2026, 5, 29),

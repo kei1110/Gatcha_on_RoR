@@ -17,14 +17,14 @@ module Clockings
     def status
       if working_record
         :working
-      elsif today_record&.clocked_out?
+      elsif today_record&.clock_out.present? && !today_record.on_leave?
         :clocked_out
       else
         :off_duty
       end
     end
 
-    def can_clock_in? = today_record.nil? && working_record.nil?
+    def can_clock_in? = (today_record.nil? || today_record.awaiting_clock_in?) && working_record.nil?
 
     def can_clock_out? = working_record.present?
 

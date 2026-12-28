@@ -5,7 +5,7 @@ module AttendanceAnomalies
   # DB を引かず事実だけ受け取る（Detect が DB から解決して渡す）→ DB なし単体テスト可。
   class Detector
     # 退勤打刻忘れの対象 status（§4.2①）。clocked_out/on_leave/absent は対象外。
-    CLOCK_STATUSES = %w[working morning_half afternoon_half].freeze
+    CLOCK_STATUSES = AttendanceRecord::WORKING_STATUSES
 
     # AR あり: 退勤打刻忘れか（§4.2①）。夜勤は勤務中の可能性ゆえ false（翌 run へ deferral・§10⑪）。
     def self.clock_out_missing?(status:, clock_in_present:, clock_out_present:, night_shift:)

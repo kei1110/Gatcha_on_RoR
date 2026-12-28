@@ -53,6 +53,20 @@ RSpec.describe "ProxyClockings", type: :request do
   describe "GET index（ロスター3状態の出し分け）" do
     before { sign_in manager }
 
+    it "半休の日は、打刻の前は代理出勤、勤務中は代理退勤のボタンを出す" do
+      travel_to Time.utc(2026, 6, 1, 4) do # JST 6/1 13:00
+        record = ActsAsTenant.with_tenant(org) do
+          create(:attendance_record, user: sub, work_date: Date.new(2026, 6, 1), status: :morning_half, clock_in: nil)
+        end
+        get proxy_clockings_path
+        expect(response.body).to include(clock_in_proxy_clocking_path(sub))
+
+        ActsAsTenant.with_tenant(org) { record.update!(clock_in: Time.current) }
+        get proxy_clockings_path
+        expect(response.body).to include(clock_out_proxy_clocking_path(sub))
+      end
+    end
+
     it "前日が退勤忘れでも、当日が退勤済みなら退勤ボタンを出さない" do
       travel_to Time.utc(2026, 6, 2, 9) do # JST 6/2 18:00
         ActsAsTenant.with_tenant(org) do

@@ -85,7 +85,7 @@ RSpec.describe Clockings::ClockIn do
              clock_in: Time.utc(2026, 6, 1, 0), clock_out: Time.utc(2026, 6, 1, 0, 30))
       relation = user.attendance_records
       allow(user).to receive(:attendance_records).and_return(relation)
-      allow(relation).to receive(:exists?).and_return(false) # 同日ガードだけ素通りさせ index を実発火させる
+      allow(relation).to receive(:lock).and_return(AttendanceRecord.none) # 同日ガードだけ素通りさせ index を実発火させる
 
       result = described_class.call(user:)
       expect(result).not_to be_success
