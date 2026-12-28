@@ -12,22 +12,29 @@
           <tr class="border-b border-gray-200">
             <td class="py-3"><%= target.name %>（<%= target.employee_code %>）</td>
             <td class="py-3 text-right">
-              <% if @open[target.id] %>
+              <% can_clock_out = @open.key?(target.id) %>
+              <% can_clock_in = @can_clock_in.include?(target.id) %>
+              <% if can_clock_out && can_clock_in %>
+                <p class="mb-2 text-gray-600"><%= t(".missed_clock_out", date: l(@open[target.id].work_date)) %></p>
+              <% end %>
+              <% if can_clock_out %>
                 <%= form_with url: clock_out_proxy_clocking_path(target), method: :post,
                               class: "inline-flex items-center gap-2 justify-end" do %>
                   <%= select_tag :proxy_clock_reason, options_for_select(reason_options),
                         class: "rounded border-gray-300 text-sm", "aria-label": t(".reason") %>
                   <%= submit_tag t(".clock_out"), class: "rounded bg-blue-600 px-4 py-2 text-white" %>
                 <% end %>
-              <% elsif @done_today[target.id] %>
-                <span class="text-gray-500"><%= t(".done") %></span>
-              <% else %>
+              <% end %>
+              <% if can_clock_in %>
                 <%= form_with url: clock_in_proxy_clocking_path(target), method: :post,
                               class: "inline-flex items-center gap-2 justify-end" do %>
                   <%= select_tag :proxy_clock_reason, options_for_select(reason_options),
                         class: "rounded border-gray-300 text-sm", "aria-label": t(".reason") %>
                   <%= submit_tag t(".clock_in"), class: "rounded bg-blue-600 px-4 py-2 text-white" %>
                 <% end %>
+              <% end %>
+              <% unless can_clock_out || can_clock_in %>
+                <span class="text-gray-500"><%= t(".done") %></span>
               <% end %>
             </td>
           </tr>

@@ -27,10 +27,10 @@ module Clockings
           operator: @operator, organization: @organization, kind: "出勤", reason: @reason)
         Clockings.retry_once_on_conflict do
           ActiveRecord::Base.transaction do
+            open_record = Clockings.lock_open_record(@target_user, today)
             record = Clockings.lock_record_for_clock_in(@target_user, today)
             next failure(:already_clocked_in) if record.nil?
-            next failure(:still_working) if @target_user.attendance_records
-                                                        .awaiting_clock_out(Clockings.window(today)).exists?
+            next failure(:still_working) if Clockings.blocks_clock_in?(open_record)
 
             previous = record.dup if record.persisted? # 半休の承認で先に作られた行（before-values）
             record.update!(

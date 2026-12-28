@@ -116,10 +116,10 @@ RSpec.describe "半休の日の打刻", type: :model do
     end
   end
 
-  it "前日の半休の退勤忘れも、勤務中と同じく出勤を止め、後の日の出勤後は退勤忘れとして知らせる" do
+  it "前日の半休の退勤忘れも、勤務中とみなす間は出勤を止め、後の日の出勤後は退勤忘れとして知らせる" do
     approve_leave
     at(4) { clock_in }
-    travel_to(Time.utc(2026, 6, 2, 0)) { expect(clock_in.error).to eq(:still_working) }
+    travel_to(Time.utc(2026, 6, 1, 16)) { expect(clock_in.error).to eq(:still_working) } # JST 6/2 01:00（終業の 7 時間後）
     create(:attendance_record, user:, work_date: Date.new(2026, 6, 2), clock_in: Time.utc(2026, 6, 2, 0))
     travel_to(Time.utc(2026, 6, 2, 9)) { expect(state.stale_working_record).to eq(record) }
   end

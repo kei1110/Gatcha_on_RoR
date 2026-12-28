@@ -136,7 +136,7 @@ ja:
       success: 退勤を記録しました
     errors:
       already_clocked_in: すでに出勤済みです
-      still_working: 前日の退勤が記録されていません。先に退勤を打刻してから出勤してください。退勤の時刻は、あとで打刻変更申請で直せます
+      still_working: 前の勤務の退勤が記録されておらず、まだ勤務中とみなされています。先に退勤を打刻してから出勤してください。退勤の時刻は、あとで打刻変更申請で直せます
       not_working: 出勤打刻がありません。過去日の退勤時刻は打刻変更申請で記録できます。ご不明な点は管理者に連絡してください
     interval_warning: 勤務間インターバルが不足しています（規定 %{threshold} 時間・不足 %{shortage} 分）。休息を確保してください
   proxy_clockings:
@@ -146,7 +146,7 @@ ja:
       success: 代理退勤を記録しました
     errors:
       already_clocked_in: すでに出勤済みです
-      still_working: 勤務中の打刻が残っています
+      still_working: 前の勤務の退勤が記録されておらず、まだ勤務中とみなされています。先に代理退勤を記録してください
       not_working: 退勤対象の勤務がありません
       cross_tenant: 対象が組織外です
       self_proxy_forbidden: 自分自身には通常の打刻を使ってください
@@ -159,6 +159,7 @@ ja:
       clock_in: 代理出勤
       clock_out: 代理退勤
       done: 本日打刻済
+      missed_clock_out: "%{date} の退勤が未入力です。まだ勤務中なら代理退勤、退勤の打刻を忘れたなら代理出勤を選んでください"
       reason: 理由
   leave_request:
     status:

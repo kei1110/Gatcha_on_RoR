@@ -1,0 +1,168 @@
+# frozen_string_literal: true
+
+require "rails_helper"
+
+# 前日の退勤忘れがある日の出勤（SPEC §6.1）。所定の終業から 8 時間、勤務パターンが未割当なら
+# 出勤から 16 時間たてば、退勤を打たなくても出勤できる。時刻は organization の時刻帯で書く
+RSpec.describe "退勤忘れの翌日の出勤", type: :model do
+  include ConcurrencyHelpers
+
+  let(:org) { create(:organization) }
+  let(:zone) { ActiveSupport::TimeZone[org.time_zone] }
+  let(:approver) { create(:user, :manager_role) }
+  let(:user) { create(:user, manager: approver) }
+  let(:work_date) { Date.new(2026, 6, 1) }
+  let(:day_shift) { create(:work_pattern) } # 9:00〜18:00
+
+  around { |ex| ActsAsTenant.with_tenant(org) { ex.run } }
+
+  def at(day, hour, min = 0, sec = 0, &) = travel_to(zone.local(2026, 6, day, hour, min, sec), &)
+  def state = Clockings::State.new(user:)
+  def clock_in = Clockings::ClockIn.call(user:)
+  def clock_out = Clockings::ClockOut.call(user:)
+  def proxy_clock_in = Clockings::ProxyClockIn.call(operator: approver, target_user: user, reason: "forgot_punch")
+
+  def open_record(pattern: day_shift, hour: 9, **attrs)
+    create(:attendance_record, user:, work_date:, work_pattern: pattern,
+                               clock_in: zone.local(2026, 6, 1, hour), **attrs)
+  end
+
+  # 直前の 1 秒は画面・本人・代理のすべてで止まり、ちょうどの時刻からすべてで通る
+  def expect_released_at(time)
+    travel_to(time - 1.second) do
+      expect(state).to have_attributes(can_clock_in?: false, can_clock_out?: true)
+      expect(clock_in.error).to eq(:still_working)
+      expect(proxy_clock_in.error).to eq(:still_working)
+    end
+    travel_to(time) do
+      expect(state).to have_attributes(can_clock_in?: true, can_clock_out?: true)
+      AttendanceRecord.transaction do
+        expect(proxy_clock_in).to be_success
+        raise ActiveRecord::Rollback
+      end
+      expect(clock_in).to be_success
+    end
+  end
+
+  describe "出勤できるようになる時刻" do
+    it "日勤: 所定の終業 18:00 の 8 時間後" do
+      open_record
+      expect_released_at(zone.local(2026, 6, 2, 2))
+    end
+
+    it "夜勤: 翌朝 7:00 の終業の 8 時間後（勤務中と夜勤明けの直後は止める）" do
+      night = create(:work_pattern, start_time: "22:00", end_time: "07:00", night_shift: true)
+      open_record(pattern: night, hour: 22)
+      expect_released_at(zone.local(2026, 6, 2, 15))
+    end
+
+    it "フレックス: コアタイムではなく所定の終業から数える" do
+      flex = create(:work_pattern, flextime: true, core_time_start: "10:00", core_time_end: "15:00")
+      open_record(pattern: flex)
+      expect_released_at(zone.local(2026, 6, 2, 2))
+    end
+
+    it "未割当: 出勤の 16 時間後" do
+      open_record(pattern: nil, hour: 10)
+      expect_released_at(zone.local(2026, 6, 2, 2))
+    end
+
+    it "午前半休: 1 日の終業から数える" do
+      open_record(hour: 13, status: :morning_half, leave_type: create(:leave_type))
+      expect_released_at(zone.local(2026, 6, 2, 2))
+    end
+
+    it "午後半休: 残り半日の終わりから数える（夜の半日勤務 18:00〜22:30 なら翌 6:30）" do
+      evening = create(:work_pattern, start_time: "18:00", end_time: "03:00", night_shift: true)
+      open_record(pattern: evening, hour: 18, status: :afternoon_half, leave_type: create(:leave_type))
+      expect_released_at(zone.local(2026, 6, 2, 6, 30))
+    end
+
+    context "組織の時刻帯が日本以外" do
+      let(:org) { create(:organization, time_zone: "America/New_York") }
+
+      it "組織の時刻帯の終業から数える" do
+        open_record
+        expect_released_at(zone.local(2026, 6, 2, 2))
+      end
+    end
+  end
+
+  it "出勤すると、前日の記録は退勤忘れとして残り、その後の退勤は当日に入る" do
+    missed = open_record
+    at(2, 9) do
+      expect(clock_in).to be_success
+      expect(state).to have_attributes(can_clock_in?: false, can_clock_out?: true, stale_working_record: missed)
+      expect(clock_in.error).to eq(:already_clocked_in)
+    end
+    at(2, 18) { expect(clock_out.record.work_date).to eq(Date.new(2026, 6, 2)) }
+    expect(missed.reload).to have_attributes(status: "working", clock_out: nil, actual_work_hours: nil)
+  end
+
+  it "徹夜明けに退勤を選ぶと、前日の記録に入り、そのあと出勤もできる" do
+    record = open_record
+    at(2, 9) do
+      expect(clock_out.record).to eq(record)
+      expect(record.reload).to have_attributes(status: "clocked_out", clock_out: Time.current)
+      expect(clock_in).to be_success
+    end
+  end
+
+  it "当日が半休でも、前日の退勤忘れから出勤できる" do
+    open_record
+    half = create(:attendance_record, user:, work_date: Date.new(2026, 6, 2), status: :morning_half,
+                                      leave_type: create(:leave_type), clock_in: nil)
+    at(2, 13) do
+      expect(state).to have_attributes(can_clock_in?: true, can_clock_out?: true)
+      expect(clock_in.record).to eq(half)
+    end
+  end
+
+  it "退勤忘れの翌日の出勤では、インターバル不足を記録しない（前日の退勤が分からず判定できない）" do
+    create(:attendance_record, :done, user:, work_date: Date.new(2026, 5, 31), clock_in: zone.local(2026, 5, 31, 9))
+    open_record
+    at(2, 9) do
+      result = Clockings.check_interval_safely(record: clock_in.record, actor: user)
+      expect(result).not_to be_violation
+    end
+    expect(AttendanceHistory.interval_shortage).to be_empty
+  end
+
+  # 出勤と退勤の両方を押せる間に、別のタブから続けて押された場合。行ロックの競合は 2 接続が要る（RAILS_GOTCHAS）
+  describe "出勤と退勤の競合" do
+    self.use_transactional_tests = false
+
+    after { purge_append_only_and_truncate! }
+
+    it "出勤は前日の記録をロックし、退勤の確定を待つ" do
+      record = open_record
+      at(2, 9) do
+        hold_row_lock(AttendanceRecord, record.id, org:) do
+          expect do
+            AttendanceRecord.transaction do
+              ActiveRecord::Base.connection.execute("SET LOCAL lock_timeout = '100ms'")
+              clock_in
+            end
+          end.to raise_error(ActiveRecord::LockWaitTimeout)
+        end
+      end
+    end
+  end
+
+  { "本人" => :clock_out, "代理" => :proxy_clock_out }.each do |label, action|
+    it "#{label}の退勤が対象を選んだあとに出勤が確定したら、前日の記録に退勤を入れない" do
+      record = open_record
+      at(2, 9) do
+        # ロックを取る直前に、もう一方の出勤が確定した状態を作る
+        allow_any_instance_of(AttendanceRecord).to receive(:with_lock).and_wrap_original do |original, *args, &block|
+          create(:attendance_record, user:, work_date: Date.new(2026, 6, 2), clock_in: Time.current)
+          original.call(*args, &block)
+        end
+        expect(send(action).error).to eq(:not_working)
+      end
+      expect(record.reload.clock_out).to be_nil
+    end
+  end
+
+  def proxy_clock_out = Clockings::ProxyClockOut.call(operator: approver, target_user: user, reason: "forgot_punch")
+end

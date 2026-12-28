@@ -14,6 +14,43 @@ module Clockings
   # 打刻状態の探索範囲。ClockIn ガード・ClockOut 対象・State 表示で共有（述語の単一ソース）
   def self.window(today) = (today - WINDOW_DAYS)..today
 
+  # 退勤が未入力の勤務を「まだ勤務中」とみなす長さ。過ぎたら退勤忘れとみて次の出勤を止めない（SPEC §6.1）。
+  # 法定値ではなく運用上の目安で、テナント設定にはしない
+  CLOCK_IN_RELEASE_AFTER_SCHEDULED_END = 8.hours
+  CLOCK_IN_RELEASE_AFTER_CLOCK_IN = 16.hours # 勤務パターンが未割当で、所定の終業が分からないとき
+
+  # 退勤が未入力の記録を残したまま、次の出勤ができるようになる時刻
+  def self.clock_in_released_at(open_record)
+    pattern = open_record.work_pattern
+    return open_record.clock_in + CLOCK_IN_RELEASE_AFTER_CLOCK_IN if pattern.nil?
+
+    zone = ActiveSupport::TimeZone[open_record.organization.time_zone]
+    ScheduledWindow.for(pattern:, work_date: open_record.work_date, zone:).end_at_for(open_record.day_part) +
+      CLOCK_IN_RELEASE_AFTER_SCHEDULED_END
+  end
+
+  # 退勤が未入力の記録（awaiting_clock_out。1 人につき高々 1 件・無ければ nil）が次の出勤を止めるか
+  def self.blocks_clock_in?(open_record)
+    open_record.present? && Time.current < clock_in_released_at(open_record)
+  end
+
+  # 出勤ボタンを出すか（ホーム・代理打刻一覧で共有）。出勤 service のガードと同じ条件
+  def self.can_clock_in?(today_record:, open_record:)
+    (today_record.nil? || today_record.awaiting_clock_in?) && !blocks_clock_in?(open_record)
+  end
+
+  # いま退勤できる記録をロックして返す（出勤のガード用・トランザクション内で呼ぶ）。出勤と退勤の両方を
+  # 押せる間に退勤と競合しても、先に確定した方を見て判定する。休暇の承認と同じく古い日からロックするため、
+  # lock_record_for_clock_in より先に呼ぶ
+  def self.lock_open_record(user, today)
+    user.attendance_records.awaiting_clock_out(window(today)).lock.first
+  end
+
+  # 行ロックを取ったあとの再確認。待つ間に、退勤済みになったり後の日の出勤が確定したりしていないか
+  def self.still_awaiting_clock_out?(record, today)
+    AttendanceRecord.awaiting_clock_out(window(today)).exists?(record.id)
+  end
+
   # 出勤打刻のパターンスナップショット単一ソース（ClockIn / ProxyClockIn 共有・§4.8）
   def self.snapshot_pattern_id(user, date)
     user.user_work_patterns.effective_on(date).pick(:work_pattern_id)

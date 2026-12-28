@@ -88,6 +88,9 @@ class AttendanceRecord < ApplicationRecord
   # 退勤したときの status。半休は維持する（休暇の事実と半休の計算を失わない）
   def status_after_clock_out = working? ? "clocked_out" : status
 
+  # 計算に渡す勤務の区分（ScheduledWindow・各 Calculator と同じ名前）
+  def day_part = HALF_DAY_STATUSES.include?(status) ? status.to_sym : :full
+
   private
 
   def leave_status? = LEAVE_STATUSES.include?(status)

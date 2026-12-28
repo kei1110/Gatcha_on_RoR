@@ -10,7 +10,7 @@ RSpec.describe ScheduledWindow do
     Struct.new(:start_time, :end_time, :night_shift, :flextime,
                :core_time_start, :core_time_end, :break_minutes,
                :effective_morning_half_break_minutes, :effective_afternoon_half_break_minutes,
-               keyword_init: true) do
+               :standard_work_hours, keyword_init: true) do
       def night_shift? = night_shift
       def flextime? = flextime
     end
@@ -22,7 +22,8 @@ RSpec.describe ScheduledWindow do
       start_time: Time.utc(2000, 1, 1, 9), end_time: Time.utc(2000, 1, 1, 18),
       night_shift: false, flextime: false, core_time_start: nil, core_time_end: nil,
       break_minutes: 60,
-      effective_morning_half_break_minutes: 30, effective_afternoon_half_break_minutes: 45
+      effective_morning_half_break_minutes: 30, effective_afternoon_half_break_minutes: 45,
+      standard_work_hours: BigDecimal("7.5")
     }
     described_class.for(pattern: duck_class.new(**defaults.merge(attrs)), work_date:, zone:)
   end
@@ -40,6 +41,13 @@ RSpec.describe ScheduledWindow do
                night_shift: true)
     expect(w.start_at).to eq(zone.local(2026, 6, 1, 22, 0, 0))
     expect(w.end_at).to eq(zone.local(2026, 6, 2, 7, 0, 0))
+  end
+
+  it "end_at_for: 午後半休は残り半日（所定の半分 + 午後半休の休憩）の終わり、ほかは 1 日の終業" do
+    w = window
+    expect(w.end_at_for(:afternoon_half)).to eq(zone.local(2026, 6, 1, 13, 30, 0)) # 9:00 + 3 時間 45 分 + 45 分
+    expect(w.end_at_for(:morning_half)).to eq(w.end_at)
+    expect(w.end_at_for(:full)).to eq(w.end_at)
   end
 
   it "夜勤フレックスの日跨ぎコア（start > end）は core_end_at のみ翌日換算（R7）" do

@@ -24,7 +24,9 @@ module Clockings
       end
     end
 
-    def can_clock_in? = (today_record.nil? || today_record.awaiting_clock_in?) && working_record.nil?
+    def can_clock_in?
+      with_tenant { Clockings.can_clock_in?(today_record:, open_record: working_record) }
+    end
 
     def can_clock_out? = working_record.present?
 

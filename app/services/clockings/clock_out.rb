@@ -15,13 +15,14 @@ module Clockings
 
     def call
       ActsAsTenant.with_tenant(@organization) do
-        window = Clockings.window(@organization.today)
-        record = @user.attendance_records.awaiting_clock_out(window).order(work_date: :desc).first
+        today = @organization.today
+        record = @user.attendance_records.awaiting_clock_out(Clockings.window(today)).order(work_date: :desc).first
         next failure(:not_working) if record.nil?
 
         result = record.with_lock do
-          # 同時タブ race: ロック待ちの間に他方が退勤済みへ変えていたら敗北（先勝ちの時刻を保持）
-          if record.on_duty?
+          # 同時タブ race: ロック待ちの間に他方が退勤済みへ変えるか、次の出勤を確定していたら敗北
+          # （先勝ちの時刻を保持し、退勤忘れの記録に当日の時刻を入れない）
+          if Clockings.still_awaiting_clock_out?(record, today)
             # usec 切り詰め: PG timestamptz はマイクロ秒精度 — サブ秒を残すと「ちょうど打刻」が
             # 偽遅刻になる（1-2 設計 R2。MinuteConversion の floor 安全性の前提でもある）
             record.update!(clock_out: Time.current.change(usec: 0), status: record.status_after_clock_out)

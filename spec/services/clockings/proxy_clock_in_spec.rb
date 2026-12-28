@@ -56,11 +56,10 @@ RSpec.describe Clockings::ProxyClockIn do
     expect(call.error).to eq :already_clocked_in
   end
 
-  it "window 内に未退勤の working があれば still_working" do
-    allow(org).to receive(:today).and_return(Date.new(2026, 6, 2))
+  it "前日の勤務がまだ続いているとみなす間は still_working（境界は missed_clock_out_spec）" do
     create(:attendance_record, organization: org, user: target,
-           work_date: Date.new(2026, 6, 1), status: :working)
-    expect(call.error).to eq :still_working
+           work_date: Date.new(2026, 6, 1), clock_in: Time.utc(2026, 6, 1, 0))
+    travel_to(Time.utc(2026, 6, 1, 15, 30)) { expect(call.error).to eq :still_working } # JST 6/2 00:30
   end
 
   it "履歴 INSERT 失敗時は出勤レコードごとロールバック（証跡なき改変を作らない）" do

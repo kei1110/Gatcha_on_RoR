@@ -17,11 +17,11 @@ module Clockings
         today = @organization.today
         Clockings.retry_once_on_conflict do
           AttendanceRecord.transaction do
+            open_record = Clockings.lock_open_record(@user, today)
             record = Clockings.lock_record_for_clock_in(@user, today)
             # ガードは Clockings::State と同じ述語（UI とサーバー判定を割らない）
             next failure(:already_clocked_in) if record.nil?
-            next failure(:still_working) if @user.attendance_records
-                                                 .awaiting_clock_out(Clockings.window(today)).exists?
+            next failure(:still_working) if Clockings.blocks_clock_in?(open_record)
 
             record.update!(
               clock_in: Time.current.change(usec: 0), # サブ秒切り詰め（1-2 設計 R2 — ClockOut と対）
