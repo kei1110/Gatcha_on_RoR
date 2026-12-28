@@ -18,6 +18,47 @@ RSpec.describe Clockings::ClockOut do
     end
   end
 
+  describe "前日が退勤未入力のまま、当日の打刻がある（打刻変更の撤回で前日が勤務中へ戻った）" do
+    let!(:yesterday) do
+      create(:attendance_record, user:, work_date: Date.new(2026, 6, 1), clock_in: Time.utc(2026, 6, 1, 0))
+    end
+    let!(:today) do
+      create(:attendance_record, user:, work_date: Date.new(2026, 6, 2), clock_in: Time.utc(2026, 6, 2, 0))
+    end
+
+    around { |ex| travel_to(Time.utc(2026, 6, 2, 9)) { ex.run } } # JST 6/2 18:00
+
+    it "退勤の二度押しで、前日の記録に当日の時刻を入れない" do
+      expect(described_class.call(user:)).to be_success
+      expect(today.reload).to be_clocked_out
+      expect(described_class.call(user:)).to have_attributes(success: false, error: :not_working)
+      expect(yesterday.reload.clock_out).to be_nil
+    end
+
+    it "代理退勤も同じく前日の記録に入れない" do
+      today.update!(clock_out: Time.current, status: :clocked_out)
+      result = Clockings::ProxyClockOut.call(operator: create(:user, :hr_admin), target_user: user, reason: :forgot_punch)
+      expect(result).to have_attributes(success: false, error: :not_working)
+      expect(yesterday.reload.clock_out).to be_nil
+    end
+
+    it "ホームは当日の状態を示し、前日の退勤忘れを知らせる" do
+      today.update!(clock_out: Time.current, status: :clocked_out)
+      expect(Clockings::State.new(user:)).to have_attributes(
+        status: :clocked_out, can_clock_out?: false, stale_working_record: yesterday)
+    end
+  end
+
+  it "翌日が休暇（打刻なし）でも、前日からの夜勤は退勤できる" do
+    record = create(:attendance_record, user:, work_date: Date.new(2026, 6, 1), clock_in: Time.utc(2026, 6, 1, 13))
+    create(:attendance_record, user:, work_date: Date.new(2026, 6, 2), status: :on_leave,
+           leave_type: create(:leave_type), clock_in: nil)
+    travel_to Time.utc(2026, 6, 1, 22) do
+      expect(described_class.call(user:)).to be_success
+      expect(record.reload).to be_clocked_out
+    end
+  end
+
   it "夜勤跨ぎ: 前日の working に翌日の退勤が合流し work_date は前日のまま（SPEC §4.8 出勤日統一）" do
     record = create(:attendance_record, user:, work_date: Date.new(2026, 6, 1),
                     clock_in: Time.utc(2026, 6, 1, 13)) # JST 6/1 22:00 出勤

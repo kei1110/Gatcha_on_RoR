@@ -15,7 +15,9 @@ module Clockings
 
     # 8 列を一括 NULL（未計算）へ戻す。退勤が未入力に戻った記録に計算値が残ると、
     # calculated スコープを通って集計に入る
-    def self.clear(record:) = record.update!(COLUMNS.index_with(nil))
+    def self.clear(record:)
+      ActsAsTenant.with_tenant(record.organization) { record.update!(COLUMNS.index_with(nil)) }
+    end
 
     def initialize(record)
       @record = record

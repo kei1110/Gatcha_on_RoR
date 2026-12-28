@@ -9,7 +9,7 @@ class ProxyClockingsController < ApplicationController
     @today = current_user.organization.today
     ids = @targets.map(&:id)
     # 打刻状態を 1 クエリ先読み（per-row N+1 回避・§R-10）
-    @open = AttendanceRecord.working_within(Clockings.window(@today))
+    @open = AttendanceRecord.awaiting_clock_out(Clockings.window(@today))
                             .where(user_id: ids).index_by(&:user_id)
     @done_today = AttendanceRecord.where(user_id: ids, work_date: @today)
                                   .where.not(status: :working).index_by(&:user_id)

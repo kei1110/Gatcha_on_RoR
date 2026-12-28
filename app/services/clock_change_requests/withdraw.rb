@@ -29,7 +29,7 @@ module ClockChangeRequests
 
     # 承認で適用した new_* が現値と一致するか（間に別変更が無いか）。正方向 check の鏡像
     def check_conflict!(record)
-      ok = true
+      ok = !record.on_leave? # 承認後に全休が承認された日は、打刻を書き換えない
       ok &&= (record.clock_in == @ccr.new_clock_in)   if @ccr.change_clock_in? || @ccr.change_both?
       ok &&= (record.clock_out == @ccr.new_clock_out)  if @ccr.change_clock_out? || @ccr.change_both?
       raise Approvals::ConflictError unless ok

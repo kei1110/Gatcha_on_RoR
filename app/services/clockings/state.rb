@@ -2,7 +2,7 @@
 
 module Clockings
   # ホームのヘッダー・ボタン活性・バナー導出（読み取り専用・1-1 設計 §2）。
-  # サービスのガードと同じ述語（working_within・同日行）を共有し UI とサーバー判定を割らない。
+  # サービスのガードと同じ述語（awaiting_clock_out・同日行）を共有し UI とサーバー判定を割らない。
   # クエリは全て user.attendance_records 起点 + with_tenant 自己完結（サービスと同じ規約）
   class State
     def initialize(user:)
@@ -38,18 +38,19 @@ module Clockings
       return @working_record if defined?(@working_record)
 
       @working_record = with_tenant do
-        @user.attendance_records.working_within(Clockings.window(@today))
+        @user.attendance_records.awaiting_clock_out(Clockings.window(@today))
              .order(work_date: :desc).first
       end
     end
 
-    # window より前の取り残し working（退勤忘れバナー — 労務レビュー反映・ユーザー承認）。
+    # もう退勤を打てない取り残し working = window より前か、後の日に出勤済み（退勤忘れバナー — 労務レビュー反映・ユーザー承認）。
     # 出勤は止めない（打刻ブロック禁止の原則）— 検知バッチと是正経路は 4-2/2-3
     def stale_working_record
       return @stale_working_record if defined?(@stale_working_record)
 
       @stale_working_record = with_tenant do
-        @user.attendance_records.working_within(..(@today - Clockings::WINDOW_DAYS - 1))
+        records = @user.attendance_records
+        records.working_within(..@today).where.not(id: records.awaiting_clock_out(Clockings.window(@today)))
              .order(work_date: :desc).first
       end
     end

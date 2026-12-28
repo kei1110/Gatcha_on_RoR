@@ -517,7 +517,7 @@ polymorphic 関連（`ApprovalAssignment.approvable` / `AttendanceHistory.source
 | withdrawal_reason | text | 撤回理由 |
 | last_stale_notified_on | date | 滞留アラート重複防止 |
 
-**new_entry:** 欠勤日（status=absent）への打刻追加に使用。全休日（on_leave）への追加は禁止（バリデーション）。半休日の追加は通常の変更申請で対応。
+**new_entry:** 欠勤日（status=absent）への打刻追加に使用。全休日（on_leave）への追加は禁止（バリデーション）。打刻のない半休日への追加も、`new_entry` と同じく未対応（#48）。
 **競合チェック:** 承認時に `original_*` と現在の記録値を照合し、不一致なら承認エラー（§7.4）。
 
 ### 4.12 HolidayWorkRequest（休日出勤申請）
@@ -874,7 +874,7 @@ SolidQueue 定期ジョブ（毎日 `daily_batch_hour` 時）で前日分を検�
 ```
 (status ∈ {working, morning_half, afternoon_half}) AND clock_in IS NOT NULL AND clock_out IS NULL
 ```
-`clock_in IS NOT NULL` で「休暇承認のみ・打刻なし」の誤検知を防ぐ。**夜勤者**（有効な `UserWorkPattern` の `work_pattern.night_shift=true`）はバッチ時点で勤務中の可能性があり対象外（翌日実行で検出）。回復は打刻変更申請（推奨）or 代理打刻。**前日以前の打刻忘れは打刻変更申請（§2-3）で回復する。代理打刻は当日（`organization.today`）のみ**（§6.1 の実装は対象日を当日に固定）。通知に「退勤時刻を申請する」リンク（1 タップで申請画面へ）。
+`clock_in IS NOT NULL` で「休暇承認のみ・打刻なし」の誤検知を防ぐ。**夜勤者**（有効な `UserWorkPattern` の `work_pattern.night_shift=true`）はバッチ時点で勤務中の可能性があり対象外（翌日実行で検出）。回復は打刻変更申請（推奨）or 代理打刻。**前日以前の打刻忘れは打刻変更申請（§2-3）で回復する。代理打刻は当日（`organization.today`）のみ**（§6.1 の実装は対象日を当日に固定）。後の日に出勤の打刻がある記録も退勤忘れとして扱い、退勤・代理退勤の対象にしない（`AttendanceRecord.awaiting_clock_out`）。通知に「退勤時刻を申請する」リンク（1 タップで申請画面へ）。
 
 **無打刻検知（2 カテゴリ・通知のみ。AttendanceRecord は作らない）:**
 
@@ -982,7 +982,7 @@ v1 は**設定可能なルートエンジンを作らない**（テナント別�
 
 ### 7.4 競合チェック（打刻変更）
 
-CCR 承認時、`original_clock_in/out` と現在の `AttendanceRecord` 値を照合。不一致なら承認エラー + 承認者へ通知（「変更前時刻が現在の記録と一致しません」）。承認者は却下 or 申請者へ再申請を促す。
+CCR 承認時、`original_clock_in/out` と現在の `AttendanceRecord` 値を照合。不一致、または申請後に全休が承認されていれば承認エラー + 承認者へ通知（「変更前時刻が現在の記録と一致しません」）。承認者は却下 or 申請者へ再申請を促す。
 
 ### 7.5 代理承認・滞留アラート
 
@@ -1013,7 +1013,7 @@ CCR 承認時、`original_clock_in/out` と現在の `AttendanceRecord` 値を�
 - status も `leave_type_id` も既に一致する日は書き込まない（append-only の台帳に「起きていない貼り直し」の行を残さない）
 
 **生存申請が 2 件以上の日は現状維持**とする（所有者を一意に決められないため）。この場合 `AttendanceRecord` は撤回された申請の属性を保持し続け、残高だけが返却されるため、**§8.6 が過大（＝取得義務の充足を水増しする危険側）に振れ得る**。同一日の重複申請を許す点そのものと併せて別途の設計課題とし、v1 は受容する。
-**ClockChangeRequest 撤回の復元処理:** 現在の打刻時刻が承認で適用した値（`new_*`）と一致することを確認し（不一致なら競合エラーで撤回承認ごと取り消す）、申請に保存した `original_*` へ復元、各種再計算、`AttendanceHistory`（clock_change_withdrawn）記録。
+**ClockChangeRequest 撤回の復元処理:** 現在の打刻時刻が承認で適用した値（`new_*`）と一致することを確認し（不一致なら競合エラーで撤回承認ごと取り消す）、申請に保存した `original_*` へ復元、各種再計算（退勤が未入力に戻るなら `working`・未計算へ戻す）、`AttendanceHistory`（clock_change_withdrawn）記録。
 **制限:** submitted / finalized 月への撤回申請は §6.7 に従い制限。
 
 > **撤回却下（→approved 復帰）では承認副作用を再発火させない。** AASM の `after` 副作用は**イベント単位**に紐付け、`reject_withdrawal`（approved へ戻す）には副作用を付けない（残高二重加算・履歴二重記録の防止）。詳細は §13。
@@ -1304,7 +1304,7 @@ stateDiagram-v2
     working --> morning_half : 午前半休の事後承認
     working --> afternoon_half : 午後半休の事後承認
     morning_half --> morning_half : 午後の出勤・退勤打刻（時刻を記録・status 維持）
-    afternoon_half --> afternoon_half : 午前の出勤・退勤打刻（時刻を記録・status 維持）
+    afternoon_half --> afternoon_half : 午前の出勤・退勤打刻（時刻を記録・status 維持。打刻変更の承認・撤回も同じ）
     clocked_out --> clocked_out : 打刻変更承認（時刻を修正）
     working --> clocked_out : 打刻変更承認（未入力の退勤を追加）
     clocked_out --> working : 打刻変更の撤回承認（退勤が未入力に戻る）

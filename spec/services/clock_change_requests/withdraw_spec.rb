@@ -45,6 +45,13 @@ RSpec.describe ClockChangeRequests::Withdraw do
       .to have_attributes(previous_status: clocked_out, new_status: clocked_out)
   end
 
+  it "承認後に同じ日の全休が承認されていれば ConflictError（全休の記録の打刻を書き換えない）" do
+    ccr
+    record.update!(status: :on_leave, leave_type: create(:leave_type))
+    expect { withdraw }.to raise_error(Approvals::ConflictError)
+    expect(record.reload.clock_out).to eq(new_out)
+  end
+
   describe "退勤が未入力だった記録の撤回" do
     let(:pattern) { create(:work_pattern, start_time: "09:00", end_time: "18:00", break_minutes: 60) }
     let(:record) do

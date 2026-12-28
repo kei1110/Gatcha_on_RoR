@@ -24,7 +24,7 @@ module Clockings
 
         today = @organization.today
         record = @target_user.attendance_records
-                             .working_within(Clockings.window(today)).order(work_date: :desc).first
+                             .awaiting_clock_out(Clockings.window(today)).order(work_date: :desc).first
         next failure(:not_working) if record.nil?
 
         fragment = Clockings.proxy_note_fragment(

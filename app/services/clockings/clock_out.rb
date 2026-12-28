@@ -16,7 +16,7 @@ module Clockings
     def call
       ActsAsTenant.with_tenant(@organization) do
         window = Clockings.window(@organization.today)
-        record = @user.attendance_records.working_within(window).order(work_date: :desc).first
+        record = @user.attendance_records.awaiting_clock_out(window).order(work_date: :desc).first
         next failure(:not_working) if record.nil?
 
         result = record.with_lock do

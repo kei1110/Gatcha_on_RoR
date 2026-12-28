@@ -65,6 +65,18 @@ RSpec.describe "ClockChangeRequests", type: :request do
       patch approve_approval_assignment_url(assignment, host: tenant_host(org))
       expect(ActsAsTenant.with_tenant(org) { open_record.reload })
         .to have_attributes(status: "clocked_out", clock_out: Time.utc(2026, 5, 29, 9))
+
+      # 撤回申請 → 撤回承認で、退勤未入力へ戻る
+      ccr = ActsAsTenant.with_tenant(org) { ClockChangeRequest.sole }
+      sign_in user
+      patch request_withdrawal_clock_change_request_url(ccr, host: tenant_host(org)),
+            params: { clock_change_request: { withdrawal_reason: "誤申請" } }
+      withdrawal = ActsAsTenant.with_tenant(org) { ApprovalAssignment.find_by!(purpose: :withdrawal) }
+      sign_in boss
+      patch approve_approval_assignment_url(withdrawal, host: tenant_host(org))
+      expect(ActsAsTenant.with_tenant(org) { ccr.reload }).to be_withdrawn
+      expect(ActsAsTenant.with_tenant(org) { open_record.reload })
+        .to have_attributes(status: "working", clock_out: nil)
     end
 
     it "ホームの退勤済みの注記と退勤忘れのバナーから、その日の申請画面が開く" do
@@ -77,6 +89,17 @@ RSpec.describe "ClockChangeRequests", type: :request do
         visit path
         expect(response).to have_http_status(:ok)
       end
+    end
+
+    it "前日の退勤忘れは、先に打刻を済ませてから申請する順序を案内する" do
+      yesterday = ActsAsTenant.with_tenant(org) do
+        record.destroy!
+        create(:attendance_record, user:, work_date: Date.new(2026, 5, 31), clock_in: Time.utc(2026, 5, 31, 0))
+      end
+      visit new_clock_change_request_path(attendance_record_id: yesterday.id)
+      expect(response.body).to include("先にホームで退勤と出勤を打刻してください")
+      visit new_clock_change_request_path(attendance_record_id: open_record.id)
+      expect(response.body).not_to include("先にホームで退勤と出勤を打刻してください")
     end
 
     it "選択画面は、他人の記録・打刻のない日・古い退勤済みを出さず、退勤忘れは古くても出す" do

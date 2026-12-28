@@ -19,9 +19,10 @@ class ClockChangeRequest < ApplicationRecord
   # new_entry は Phase 4-2 で解除予定。現時点では受け付けない（設計 §0 D1・§1.1「Create が弾く」）
   validates :change_type, exclusion: { in: %w[new_entry], message: "は現在この種別の申請を受け付けていません" }
   validate :new_times_present_for_change_type
-  validate :resulting_times_consistent
-  validate :target_record_not_on_leave
-  # 申請時だけ確かめる: 別の申請の撤回で記録が退勤未入力へ戻っても、既存の申請の状態遷移は止めない
+  # 対象記録の状態は申請時だけ確かめる: 申請後に記録側が変わると、毎回の検証では却下も取消もできなくなり、
+  # 承認待ちのまま締めの提出を止め続ける。承認・撤回承認の時点の食い違いは service の check_conflict! が止める
+  validate :resulting_times_consistent, on: :create
+  validate :target_record_not_on_leave, on: :create
   validate :target_record_clocked_in, on: :create
   validate :missing_clock_out_supplied, on: :create
   validate :requester_owns_target_record
