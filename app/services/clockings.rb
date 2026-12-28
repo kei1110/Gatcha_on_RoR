@@ -17,16 +17,19 @@ module Clockings
   # 退勤が未入力の勤務を「まだ勤務中」とみなす長さ。過ぎたら退勤忘れとみて次の出勤を止めない（SPEC §6.1）。
   # 法定値ではなく運用上の目安で、テナント設定にはしない
   CLOCK_IN_RELEASE_AFTER_SCHEDULED_END = 8.hours
-  CLOCK_IN_RELEASE_AFTER_CLOCK_IN = 16.hours # 勤務パターンが未割当で、所定の終業が分からないとき
+  CLOCK_IN_RELEASE_AFTER_CLOCK_IN = 16.hours
 
-  # 退勤が未入力の記録を残したまま、次の出勤ができるようになる時刻
+  # 退勤が未入力の記録を残したまま、次の出勤ができるようになる時刻。所定の終業と実際の出勤から数えた遅いほう。
+  # 終業だけで数えると、所定と離れた時刻に出勤した人（0:00 始業で前日 23:50 に出勤など）は勤務中に過ぎてしまう。
+  # 勤務パターンが未割当なら、終業が分からないので出勤だけから数える
   def self.clock_in_released_at(open_record)
+    after_clock_in = open_record.clock_in + CLOCK_IN_RELEASE_AFTER_CLOCK_IN
     pattern = open_record.work_pattern
-    return open_record.clock_in + CLOCK_IN_RELEASE_AFTER_CLOCK_IN if pattern.nil?
+    return after_clock_in if pattern.nil?
 
     zone = ActiveSupport::TimeZone[open_record.organization.time_zone]
-    ScheduledWindow.for(pattern:, work_date: open_record.work_date, zone:).end_at_for(open_record.day_part) +
-      CLOCK_IN_RELEASE_AFTER_SCHEDULED_END
+    scheduled_end = ScheduledWindow.for(pattern:, work_date: open_record.work_date, zone:).end_at_for(open_record.day_part)
+    [ scheduled_end + CLOCK_IN_RELEASE_AFTER_SCHEDULED_END, after_clock_in ].max
   end
 
   # 退勤が未入力の記録（awaiting_clock_out。1 人につき高々 1 件・無ければ nil）が次の出勤を止めるか

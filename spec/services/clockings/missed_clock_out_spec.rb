@@ -2,8 +2,8 @@
 
 require "rails_helper"
 
-# 前日の退勤忘れがある日の出勤（SPEC §6.1）。所定の終業から 8 時間、勤務パターンが未割当なら
-# 出勤から 16 時間たてば、退勤を打たなくても出勤できる。時刻は organization の時刻帯で書く
+# 前日の退勤忘れがある日の出勤（SPEC §6.1）。所定の終業から 8 時間と、実際の出勤から
+# 16 時間の両方が過ぎれば、退勤を打たなくても出勤できる（勤務パターンが未割当なら出勤からだけ数える）。時刻は organization の時刻帯で書く
 RSpec.describe "退勤忘れの翌日の出勤", type: :model do
   include ConcurrencyHelpers
 
@@ -22,9 +22,9 @@ RSpec.describe "退勤忘れの翌日の出勤", type: :model do
   def clock_out = Clockings::ClockOut.call(user:)
   def proxy_clock_in = Clockings::ProxyClockIn.call(operator: approver, target_user: user, reason: "forgot_punch")
 
-  def open_record(pattern: day_shift, hour: 9, **attrs)
+  def open_record(pattern: day_shift, hour: 9, min: 0, **attrs)
     create(:attendance_record, user:, work_date:, work_pattern: pattern,
-                               clock_in: zone.local(2026, 6, 1, hour), **attrs)
+                               clock_in: zone.local(2026, 6, 1, hour, min), **attrs)
   end
 
   # 直前の 1 秒は画面・本人・代理のすべてで止まり、ちょうどの時刻からすべてで通る
@@ -67,14 +67,29 @@ RSpec.describe "退勤忘れの翌日の出勤", type: :model do
       expect_released_at(zone.local(2026, 6, 2, 2))
     end
 
-    it "午前半休: 1 日の終業から数える" do
-      open_record(hour: 13, status: :morning_half, leave_type: create(:leave_type))
-      expect_released_at(zone.local(2026, 6, 2, 2))
+    it "所定より早い 0:00 始業の前日 23:50 出勤: 出勤の 16 時間後（勤務中の 0:00 に開かない）" do
+      open_record(pattern: create(:work_pattern, start_time: "00:00", end_time: "09:00"), hour: 23, min: 50)
+      expect_released_at(zone.local(2026, 6, 2, 15, 50))
     end
 
-    it "午後半休: 残り半日の終わりから数える（夜の半日勤務 18:00〜22:30 なら翌 6:30）" do
+    it "日勤の人が 23:00 に呼び出されて出勤: 出勤の 16 時間後" do
+      open_record(hour: 23)
+      expect_released_at(zone.local(2026, 6, 2, 15))
+    end
+
+    it "午前半休: 13:00 の出勤の 16 時間後（1 日の終業の 8 時間後より遅い）" do
+      open_record(hour: 13, status: :morning_half, leave_type: create(:leave_type))
+      expect_released_at(zone.local(2026, 6, 2, 5))
+    end
+
+    it "午後半休: 残り半日の終わり 13:00 ではなく、出勤の 16 時間後のほうが遅い" do
+      open_record(status: :afternoon_half, leave_type: create(:leave_type))
+      expect_released_at(zone.local(2026, 6, 2, 1))
+    end
+
+    it "午後半休: 早く出勤したら、残り半日の終わりの 8 時間後（夜の半日勤務 18:00〜22:30 なら翌 6:30）" do
       evening = create(:work_pattern, start_time: "18:00", end_time: "03:00", night_shift: true)
-      open_record(pattern: evening, hour: 18, status: :afternoon_half, leave_type: create(:leave_type))
+      open_record(pattern: evening, hour: 14, status: :afternoon_half, leave_type: create(:leave_type))
       expect_released_at(zone.local(2026, 6, 2, 6, 30))
     end
 
