@@ -32,6 +32,12 @@ class AttendancePeriod
     @range ||= (period_start..period_end)
   end
 
+  # 提出できる最初の日（締め日の翌日）。当日に許すと、提出後のその日の勤務が集計から漏れる
+  def submittable_from = range.last + 1
+
+  # 期間が終わったか。日付は組織の時刻で判定する（Date.current は使わない）
+  def ended? = @organization.today >= submittable_from
+
   # 週次 OT 用 fetch 窓 = 期初日を含む週の日曜 .. 期末日
   def week_window
     @week_window ||= (range.first.beginning_of_week(:sunday)..range.last)
