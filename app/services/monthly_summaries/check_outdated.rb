@@ -8,16 +8,17 @@ module MonthlySummaries
   # 呼び出し側が行をロックしてから呼ぶこと（ロック前の値と比べると、直した行に印を付け直し得る）
   class CheckOutdated
     # newly_marked = 今回初めて印が付いた（通知するか）
-    Result = Data.define(:outdated, :newly_marked) do
+    Result = Data.define(:outdated, :newly_marked, :current_overtime_hours) do
       def outdated? = outdated
       def newly_marked? = newly_marked
     end
 
     def self.call(summary:)
-      outdated = summary.total_overtime_hours != summary.current_overtime_hours
+      current_overtime_hours = summary.current_overtime_hours
+      outdated = summary.total_overtime_hours != current_overtime_hours
       newly_marked = outdated && !summary.recalculation_needed?
       summary.update!(recalculation_needed_at: outdated ? (summary.recalculation_needed_at || Time.current) : nil)
-      Result.new(outdated:, newly_marked:)
+      Result.new(outdated:, newly_marked:, current_overtime_hours:)
     end
   end
 end

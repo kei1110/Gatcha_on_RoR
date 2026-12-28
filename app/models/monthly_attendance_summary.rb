@@ -52,7 +52,7 @@ class MonthlyAttendanceSummary < ApplicationRecord
   # 前の期が未提出・差戻し中の間は、期をまたぐ週の勤怠を直せるので、締めた後でも値が変わり得る。
   # previous = 同じ社員の前の期の行（無ければ nil）
   def may_change_by?(previous)
-    submitted? && previous.present? && !previous.closed? && period.week_window.first < period.range.first
+    closed? && previous.present? && !previous.closed? && period.week_window.first < period.range.first
   end
 
   def current_overtime_hours = MonthlySummaries::Aggregate.overtime_hours(user:, period:)

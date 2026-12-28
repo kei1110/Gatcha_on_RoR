@@ -7,15 +7,16 @@ class MonthlyAttendanceSummariesController < ApplicationController
   def index
     authorize MonthlyAttendanceSummary
     @summaries = policy_scope(MonthlyAttendanceSummary).includes(:user, organization: :organization_setting).order(year_month: :desc, user_id: :asc)
-    rows = @summaries.index_by { [ _1.user_id, _1.year_month ] }
-    @unsettled_ids = @summaries.select { _1.may_change_by?(rows[[ _1.user_id, _1.period.prev.label ]]) }.to_set(&:id)
+    @unsettled_ids = unsettled(@summaries, previous_rows: @summaries).to_set(&:id)
   end
 
   def show
     authorize @summary
     @period = AttendancePeriod.new(organization: current_tenant, year_month: @summary.year_month)
     @pending = MonthlySummaries::PendingRequests.new(user: @summary.user, period: @period)
-    @previous = MonthlyAttendanceSummary.find_by(user_id: @summary.user_id, year_month: @period.prev.label)
+    @current_overtime_hours = @summary.current_overtime_hours if @summary.closed? && @summary.recalculation_needed?
+    @outdated = @current_overtime_hours.present? && @current_overtime_hours != @summary.total_overtime_hours
+    @previous = policy_scope(MonthlyAttendanceSummary).find_by(user_id: @summary.user_id, year_month: @period.prev.label)
     # 退勤が未入力の日は集計に入らない（SPEC §6.4: 警告のみ・提出は可能）
     # 条件は日次の退勤漏れ検知と揃える（出勤後に半休が承認された日は半休 status のまま退勤なしになり得る）
     @open_dates = AttendanceRecord.where(user_id: @summary.user_id, work_date: @period.range,
@@ -79,11 +80,8 @@ class MonthlyAttendanceSummariesController < ApplicationController
     period = AttendancePeriod.new(organization: current_tenant, year_month: params[:year_month])
     # 集計中の行は値が未計算（0）ゆえ給与用 CSV に出さない（日次バッチが全員分を作る・§13.4）
     summaries = policy_scope(MonthlyAttendanceSummary).where.not(status: :aggregating)
-                  .where(year_month: period.label).includes(:user).order(:user_id).to_a
-    # 古い値のまま給与計算へ渡さないよう、該当者がいれば確認を挟む（列は変えない・SPEC §6.4）
-    @year_month = period.label
-    @outdated = summaries.select(&:recalculation_needed?)
-    return render(:summary_csv_confirmation) if @outdated.any? && params[:confirmed] != "1"
+                  .where(year_month: period.label).includes(:user, organization: :organization_setting).order(:user_id).to_a
+    return render(:summary_csv_confirmation) unless csv_confirmed?(summaries, period)
 
     stream_csv(MonthlySummaries::Csv::SummaryExporter.call(summaries:),
                "monthly_summary_#{period.label}.csv")
@@ -100,6 +98,24 @@ class MonthlyAttendanceSummariesController < ApplicationController
   end
 
   private
+
+  # 古い値のまま給与計算へ渡さないよう、該当者がいれば氏名を示して確認を挟む（列は変えない・SPEC §6.4）。
+  # 確認した顔ぶれが出力までに変わったら、もう一度確認する
+  def csv_confirmed?(summaries, period)
+    @year_month = period.label
+    @outdated = summaries.select(&:recalculation_needed?)
+    @unsettled = unsettled(summaries - @outdated,
+                           previous_rows: policy_scope(MonthlyAttendanceSummary).where(year_month: period.prev.label))
+    flagged = [ @outdated, @unsettled ].map { |rows| rows.map(&:id) }
+    @confirmation = Digest::SHA256.hexdigest(flagged.to_json)
+    flagged.all?(&:empty?) || params[:confirmed] == @confirmation
+  end
+
+  # 前の期が締まっていないため、値が変わり得る行
+  def unsettled(summaries, previous_rows:)
+    previous = previous_rows.index_by { [ _1.user_id, _1.year_month ] }
+    summaries.select { _1.may_change_by?(previous[[ _1.user_id, _1.period.prev.label ]]) }
+  end
 
   # 行は呼び出し側で .to_a 事前確定済（テナント文脈下）ゆえ body は文字列整形のみ＝DB 非依存・テナント安全（D7）
   def stream_csv(enumerator, filename)

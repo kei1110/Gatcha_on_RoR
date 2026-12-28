@@ -5,15 +5,17 @@ module MonthlySummaries
   # 前後の値を本文に残す（再提出すると前の値は上書きされる）。支給済みかどうかと、差額の精算方法は分からないので書かない。
   # commit 後に呼ぶこと。通知の失敗で、済んだ提出を失敗に見せない
   class NotifyOutdated
-    def self.call(summary:) = new(summary).call
+    # check = 印を付けたときの CheckOutdated::Result
+    def self.call(summary:, check:) = new(summary, check).call
 
-    def initialize(summary)
+    def initialize(summary, check)
       @summary = summary
-      @user = summary.user
+      @check = check
     end
 
     def call
       ActsAsTenant.with_tenant(@summary.organization) do
+        @user = @summary.user
         text = body
         recipients.each { |recipient| notify(recipient, text) }
       end
@@ -31,7 +33,7 @@ module MonthlySummaries
       Notifier.call(
         target_user: recipient, subject_user: @user,
         priority: :action_required, source_type: :summary_outdated,
-        title: "締めた時間外が現在の記録と一致しません", body: text
+        title: "#{@user.name} さんの #{@summary.year_month} の締めが現在の記録と一致しません", body: text
       )
     rescue StandardError => e
       report(e)
@@ -39,7 +41,7 @@ module MonthlySummaries
 
     def body
       "#{@user.name} さんの #{@summary.year_month} の締めは、総残業が #{@summary.total_overtime_hours} 時間で" \
-        "保存されていますが、現在の記録では #{@summary.current_overtime_hours} 時間です。" \
+        "保存されていますが、現在の記録では #{@check.current_overtime_hours} 時間です。" \
         "差し戻して再提出すると更新されます。支給済みの場合の扱いは、別途ご確認ください。"
     end
 

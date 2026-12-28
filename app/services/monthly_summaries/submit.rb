@@ -28,17 +28,17 @@ module MonthlySummaries
       raise PeriodNotEndedError unless @period.ended?
       raise ShiftNotEndedError if self.class.shift_open?(user: @user, period: @period)
 
-      outdated_next = nil
+      following = check = nil
       submitted = ActiveRecord::Base.transaction do
         following = lock_rows[@period.next.label]
         raise Approvals::ConflictError if PendingRequests.new(user: @user, period: @period).any?
 
         summary = Aggregate.call(user: @user, period: @period)
         summary.submit!
-        outdated_next = following if following&.closed? && CheckOutdated.call(summary: following).newly_marked?
+        check = CheckOutdated.call(summary: following) if following&.closed?
         summary
       end
-      NotifyOutdated.call(summary: outdated_next) if outdated_next # commit 後
+      NotifyOutdated.call(summary: following, check:) if check&.newly_marked? # commit 後
       submitted
     end
 

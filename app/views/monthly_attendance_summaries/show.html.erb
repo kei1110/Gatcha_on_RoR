@@ -5,12 +5,13 @@
   <div class="banner banner-alert">差戻し理由: <%= @summary.deferral_reason %></div>
 <% end %>
 
-<% if @summary.closed? && @summary.recalculation_needed? %>
+<% if @outdated %>
   <div id="outdated-warning" class="banner banner-alert">
-    締めた総残業（<%= @summary.total_overtime_hours %> 時間）が、現在の記録から計算した値（<%= @summary.current_overtime_hours %> 時間）と一致しません。
+    締めた総残業（<%= @summary.total_overtime_hours %> 時間）が、現在の記録から計算した値（<%= @current_overtime_hours %> 時間）と一致しません。
     差し戻して再提出すると更新されます。
   </div>
-<% elsif @summary.may_change_by?(@previous) %>
+<% end %>
+<% if @summary.may_change_by?(@previous) %>
   <div id="unsettled-warning" class="banner banner-alert">
     前の期（<%= @previous.year_month %>）がまだ提出されていないため、期をまたぐ週の勤怠が直されると、総残業が変わることがあります。
   </div>
@@ -54,7 +55,7 @@
   <% end %>
 <% end %>
 
-<% if policy(@summary).finalize? && @summary.submitted? && !@summary.recalculation_needed? %>
+<% if policy(@summary).finalize? && @summary.submitted? && !@outdated %>
   <%= button_to "確定", finalize_monthly_attendance_summary_path(@summary), method: :patch %>
 <% end %>
 

@@ -91,6 +91,25 @@ RSpec.describe "締めた値と現在の勤怠の照合" do
       expect(correct_july { work("07-31", 8) }).to be_recalculation_needed
     end
 
+    it "全休が撤回されて勤務に戻る: 増える分に印が付く" do
+      record("07-31").update_columns(status: AttendanceRecord.statuses[:on_leave])
+      august = correct_july { record("07-31").update_columns(status: AttendanceRecord.statuses[:clocked_out]) }
+      expect(august).to have_attributes(recalculation_needed?: true, total_overtime_hours: 0, current_overtime_hours: 4)
+    end
+
+    it "退職した社員の分も照合する" do
+      expect(correct_july { user.update!(active: false) && work("07-31", 8) }).to be_recalculation_needed
+    end
+
+    it "月 60h 超の時間も、再提出で直る" do
+      { "08-03" => 16, "08-04" => 16, "08-05" => 16, "08-06" => 16, "08-07" => 16, "08-10" => 16,
+        "08-11" => 16, "08-12" => 9 }.each { |d, h| work(d, h) } # 日次の時間外 57h ＋ 週次 4h
+      expect(correct_july { work("07-31", 8) }).to have_attributes(overtime_hours_over_60: 1, recalculation_needed?: true)
+      defer("08")
+      submit("08")
+      expect(summary("08").overtime_hours_over_60).to eq(5)
+    end
+
     it "元に戻して再提出すると、印が外れる" do
       correct_july { work("07-31", 8) }
       defer("07")
@@ -139,8 +158,9 @@ RSpec.describe "締めた値と現在の勤怠の照合" do
 
     it "期末が土曜なら、またぐ週がないので印は付かない" do
       org.setting.update!(closing_day: 25) # 7/25（土）まで
-      work("07-24", 4)
+      { "07-20" => 8, "07-21" => 8, "07-22" => 8, "07-23" => 8, "07-24" => 4, "07-25" => 8 }.each { |d, h| work(d, h) }
       expect(correct_july { work("07-24", 8) }).not_to be_recalculation_needed
+      expect(summary("07").total_overtime_hours).to eq(8) # 週 48h の超過分はすべて 7 月に付く
     end
   end
 
@@ -183,6 +203,12 @@ RSpec.describe "締めた値と現在の勤怠の照合" do
       expect(summary("08")).to have_attributes(recalculation_needed_at: nil, status: "deferred")
     end
 
+    it "提出した後にその期の勤怠が変わっても、時間外が違えば確定できない" do
+      submit("08")
+      work("08-31", 12) # 提出した直後の退勤で、その日の勤務が後から入った場合など
+      expect { finalize("08") }.to raise_error(MonthlySummaries::Finalize::OutdatedError)
+    end
+
     it "まだ提出していない 8 月に確定を送っても、印を付けない（値は提出のときに入る）" do
       create(:monthly_attendance_summary, user:, year_month: "2026-08")
       expect { finalize("08") }.to raise_error(AASM::InvalidTransition)
@@ -213,10 +239,40 @@ RSpec.describe "締めた値と現在の勤怠の照合" do
       expect(notices.map(&:target_user)).to contain_exactly(hr, manager)
       expect(notices.map(&:target_user)).not_to include(retired_hr)
       expect(notices.first).to have_attributes(subject_user: user, priority: "action_required",
-                                               body: a_string_including("2026-08", "4.0 時間", "8.0 時間"))
+                                               body: a_string_including("2026-08", "4.0 時間", "8.0 時間"),
+                                               title: a_string_including(user.name, "2026-08"))
       defer("07")
       work("07-31", 7)
       expect { submit("07") }.not_to change { notices.count }
+    end
+
+    # 本文に氏名と時間数が入るため、見る権限のない人へ広げない
+    it "直属でない上長と、他組織の人事には送らない" do
+      user.update!(manager: create(:user, :manager_role, organization: org))
+      create(:user, :manager_role, organization: org)
+      other_org = create(:organization)
+      ActsAsTenant.with_tenant(other_org) { create(:user, :hr_admin, organization: other_org) }
+      correct_july { work("07-31", 8) }
+      sent_to = ActsAsTenant.without_tenant { Notification.where(source_type: :summary_outdated).pluck(:target_user_id) }
+      expect(sent_to).to contain_exactly(hr.id, user.manager_id)
+    end
+
+    # 照合は行ロックの中、通知は commit 後。逆にすると、通知の失敗で提出が取り消されるか、取り消した提出を知らせ得る
+    it "照合はトランザクションの中で、通知はその外で行う" do
+      depth = -> { ActiveRecord::Base.connection.open_transactions }
+      outside = depth.call
+      checked = []
+      notified = []
+      allow(MonthlySummaries::CheckOutdated).to receive(:call).and_wrap_original { |m, **a| checked << depth.call; m.call(**a) }
+      allow(MonthlySummaries::NotifyOutdated).to receive(:call) { notified << depth.call }
+      correct_july { work("07-31", 8) } # 確定で 1 回・7 月の再提出で 1 回照合する
+      defer("08")
+      submit("08")
+      work("08-31", 12)
+      expect { finalize("08") }.to raise_error(MonthlySummaries::Finalize::OutdatedError)
+      expect(checked.size).to eq(3)
+      expect(checked).to all(be > outside)
+      expect(notified).to eq([ outside, outside ])
     end
 
     it "退職した上長には送らない" do
@@ -280,16 +336,19 @@ RSpec.describe MonthlySummaries::Submit, "行ロック" do
 
   after { truncate_all_tables! }
 
-  it "次の期の行を他の処理が握っている間、提出は待つ" do
-    ActsAsTenant.with_tenant(org) do
-      user = create(:user, organization: org)
-      following = create(:monthly_attendance_summary, user:, year_month: "2026-05")
-      period = AttendancePeriod.new(organization: org, year_month: "2026-04")
-      hold_row_lock(MonthlyAttendanceSummary, following.id, org:) do
-        ActiveRecord::Base.connection.execute("SET lock_timeout = '300ms'")
-        expect { described_class.call(user:, period:) }.to raise_error(ActiveRecord::LockWaitTimeout)
-      ensure
-        ActiveRecord::Base.connection.execute("RESET lock_timeout")
+  %w[2026-04 2026-05].each do |held|
+    it "#{held} の行を他の処理が握っている間、4 月の提出は集計を始めずに待つ" do
+      ActsAsTenant.with_tenant(org) do
+        user = create(:user, organization: org)
+        rows = %w[2026-05 2026-04].to_h { |month| [ month, create(:monthly_attendance_summary, user:, year_month: month) ] }
+        period = AttendancePeriod.new(organization: org, year_month: "2026-04")
+        expect(MonthlySummaries::Aggregate).not_to receive(:call)
+        hold_row_lock(MonthlyAttendanceSummary, rows[held].id, org:) do
+          ActiveRecord::Base.connection.execute("SET lock_timeout = '300ms'")
+          expect { described_class.call(user:, period:) }.to raise_error(ActiveRecord::LockWaitTimeout)
+        ensure
+          ActiveRecord::Base.connection.execute("RESET lock_timeout")
+        end
       end
     end
   end
