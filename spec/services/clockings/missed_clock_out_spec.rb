@@ -67,9 +67,11 @@ RSpec.describe "退勤忘れの翌日の出勤", type: :model do
       expect_released_at(zone.local(2026, 6, 2, 2))
     end
 
-    it "所定より早い 0:00 始業の前日 23:50 出勤: 出勤の 16 時間後（勤務中の 0:00 に開かない）" do
-      open_record(pattern: create(:work_pattern, start_time: "00:00", end_time: "09:00"), hour: 23, min: 50)
-      expect_released_at(zone.local(2026, 6, 2, 15, 50))
+    it "0:00 始業で前日 23:50 に出勤: 翌日の勤務になるので、翌日の終業 9:00 の 8 時間後" do
+      open_record(pattern: create(:work_pattern, start_time: "00:00", end_time: "09:00"), hour: 23, min: 50,
+                  work_date: Date.new(2026, 6, 2))
+      released_at = Clockings.clock_in_released_at(user.attendance_records.sole)
+      expect(released_at).to eq(zone.local(2026, 6, 2, 17))
     end
 
     it "日勤の人が 23:00 に呼び出されて出勤: 出勤の 16 時間後" do

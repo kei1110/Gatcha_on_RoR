@@ -41,7 +41,7 @@ class AttendanceRecord < ApplicationRecord
        validate: { allow_nil: true }
 
   # 退勤対象・出勤ガード・ホーム表示の単一述語源（1-1 設計 §1 — 二度書き禁止）。
-  # window = 夜勤の日付跨ぎ退勤を前日レコードに合流させる探索範囲（SPEC §4.8 出勤日統一）。
+  # window = 夜勤の日付跨ぎ退勤を前日レコードに合流させる探索範囲（SPEC §4.8 勤務日の統一）。
   # 端なし Range も可（State の stale 探索が使う）。window は Date の Range を渡すこと
   # （Time を渡すと自身のゾーンの日付に縮約され 1 日ズレ得る）
   scope :working_within, ->(window) {

@@ -28,6 +28,9 @@ class MonthlyAttendanceSummariesController < ApplicationController
   rescue MonthlySummaries::Submit::PeriodNotEndedError
     redirect_to monthly_attendance_summary_path(@summary), status: :see_other,
                 alert: "締め期間が終わっていません。#{period.submittable_from} から提出できます"
+  rescue MonthlySummaries::Submit::ShiftNotEndedError
+    redirect_to monthly_attendance_summary_path(@summary), status: :see_other,
+                alert: "締め期間の最終日の勤務時間が終わっていません。終業時刻を過ぎてから提出してください"
   rescue Approvals::ConflictError
     redirect_to monthly_attendance_summary_path(@summary), status: :see_other,
                 alert: "承認手続き中の申請があります。完了またはキャンセル後に提出してください"

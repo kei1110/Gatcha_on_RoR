@@ -99,6 +99,25 @@ RSpec.describe "Home", type: :request do
     end
   end
 
+  it "夜勤で 0 時を過ぎた出勤: どの日の勤務になるかを示し、出勤したら消す" do
+    ActsAsTenant.with_tenant(org) do
+      night = create(:work_pattern, start_time: "22:00", end_time: "07:00", night_shift: true)
+      create(:user_work_pattern, user:, work_pattern: night, start_date: Date.new(2026, 1, 1))
+    end
+    host! tenant_host(org)
+    notice = "いま出勤すると、2026年5月31日 の勤務として記録されます"
+    travel_to Time.utc(2026, 5, 31, 15, 30) do # JST 6/1 00:30
+      visit_home
+      expect(response.body).to include("2026年6月1日", notice)
+      post clock_in_clocking_path
+      visit_home
+      expect(response.body).not_to include(notice)
+    end
+    expect(AttendanceRecord.unscoped.sole.work_date).to eq(Date.new(2026, 5, 31))
+    travel_to(Time.utc(2026, 6, 1, 1)) { visit_home } # JST 6/1 10:00
+    expect(response.body).not_to include("いま出勤すると")
+  end
+
   it "退勤忘れ: window 外の取り残し working で警告バナー" do
     ActsAsTenant.with_tenant(org) do
       create(:attendance_record, user:, work_date: Date.new(2026, 5, 29),

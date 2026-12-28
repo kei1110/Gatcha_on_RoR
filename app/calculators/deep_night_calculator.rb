@@ -8,8 +8,8 @@ class DeepNightCalculator
   NIGHT_START_HOUR = 22
   NIGHT_END_HOUR = 5
 
-  # 定義域: clock_out < D+1 22:00 を前提（第 3 窓は数えない）。ClockOut の window 探索（前日まで）と
-  # 4-2 打刻漏れバッチが上流で抑止する（1-2 設計 §3.3 — spec で現挙動を pin 済み）
+  # 定義域: clock_out < D+1 22:00 を前提（第 3 窓は数えない・1-2 設計 §3.3 — spec で現挙動を pin 済み）。
+  # 前日の夜勤の終業前に呼び出され、当日の 22 時を過ぎて働くと超える（ROADMAP「勤務日の規則で残る点」）
   def self.call(clock_in:, clock_out:, break_minutes:, work_date:, zone:)
     overlap_seconds = windows(work_date, zone).sum do |from, to|
       [ [ clock_out, to ].min - [ clock_in, from ].max, 0 ].max
@@ -24,7 +24,7 @@ class DeepNightCalculator
     [ overlap_minutes - deep_night_break, 0 ].max
   end
 
-  # 出勤日 D 基準の隣接 2 窓: [D−1 22:00, D 5:00] と [D 22:00, D+1 5:00]（SPEC §5.3 Step 1 —
+  # 勤務日（work_date）D 基準の隣接 2 窓: [D−1 22:00, D 5:00] と [D 22:00, D+1 5:00]（SPEC §5.3 Step 1 —
   # 単窓では早朝シフトの D 0:00〜5:00 帯を取りこぼす・1-1 設計レビュー補正）
   def self.windows(work_date, zone)
     [

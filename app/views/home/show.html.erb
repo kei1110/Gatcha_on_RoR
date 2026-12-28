@@ -3,5 +3,6 @@
 
   <%= render "home/clocking", state: @state %>
   <%= render Home::CalendarComponent.new(month: @month, today: @state.today,
-                                         records: @records, day_types: @day_types) %>
+                                         records: @records, day_types: @day_types,
+                                         working_date: @state.working_date) %>
 </main>

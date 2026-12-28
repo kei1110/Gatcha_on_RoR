@@ -91,7 +91,9 @@ RSpec.describe "ProxyClockings", type: :request do
     it "前日が退勤忘れの部下が増えても、問い合わせの数は増えない" do
       add_missed = lambda do |target|
         ActsAsTenant.with_tenant(org) do
-          create(:attendance_record, user: target, work_date: Date.new(2026, 6, 1), work_pattern: create(:work_pattern),
+          pattern = create(:work_pattern)
+          create(:user_work_pattern, user: target, work_pattern: pattern, start_date: Date.new(2026, 1, 1))
+          create(:attendance_record, user: target, work_date: Date.new(2026, 6, 1), work_pattern: pattern,
                                      clock_in: Time.utc(2026, 6, 1, 0))
         end
       end
@@ -108,6 +110,22 @@ RSpec.describe "ProxyClockings", type: :request do
         2.times { add_missed.call(ActsAsTenant.with_tenant(org) { create(:user, organization: org, manager:) }) }
         expect(queries.call).to eq(one)
         expect(response.body.scan("の退勤が未入力です").size).to eq(3)
+      end
+    end
+
+    it "出勤ボタンは、暦日ではなく、部下ごとの勤務になる日の記録で出し分ける" do
+      other = ActsAsTenant.with_tenant(org) { create(:user, organization: org, manager:) }
+      ActsAsTenant.with_tenant(org) do
+        midnight = create(:work_pattern, start_time: "00:00", end_time: "09:00")
+        create(:user_work_pattern, user: sub, work_pattern: midnight, start_date: Date.new(2026, 1, 1))
+        [ sub, other ].each { create(:attendance_record, :done, user: _1, work_date: Date.new(2026, 6, 1)) }
+        create(:user, organization: org, manager:) # 未打刻・未割当（当日の勤務なので日付を示さない）
+      end
+      travel_to Time.utc(2026, 6, 1, 14, 50) do # JST 6/1 23:50
+        get proxy_clockings_path
+        expect(response.body).to include(clock_in_proxy_clocking_path(sub))       # 翌日 0:00 始業の勤務
+        expect(response.body).not_to include(clock_in_proxy_clocking_path(other)) # 当日は打刻済み
+        expect(response.body.scan(/いま代理出勤すると、.*の勤務/)).to eq([ "いま代理出勤すると、2026/06/02 の勤務" ])
       end
     end
 
@@ -131,7 +149,7 @@ RSpec.describe "ProxyClockings", type: :request do
                  clock_in: Time.utc(2026, 6, 2, 0), clock_out: Time.current)
         end
         get proxy_clockings_path
-        expect(response.body).to include("本日打刻済")
+        expect(response.body).to include("打刻済")
         expect(response.body).not_to include(clock_out_proxy_clocking_path(sub))
       end
     end
@@ -153,7 +171,7 @@ RSpec.describe "ProxyClockings", type: :request do
         expect(response).to have_http_status(:ok)
         expect(response.body).to include(clock_in_proxy_clocking_path(sub))       # 未打刻 → 出勤ボタン
         expect(response.body).to include(clock_out_proxy_clocking_path(sub_open)) # working → 退勤ボタン
-        expect(response.body).to include("本日打刻済")                            # 当日打刻済 → 表示
+        expect(response.body).to include("打刻済")                            # 当日打刻済 → 表示
         # 当日打刻済の行はフォームを持たない
         expect(response.body).not_to include(clock_in_proxy_clocking_path(sub_done))
         expect(response.body).not_to include(clock_out_proxy_clocking_path(sub_done))
