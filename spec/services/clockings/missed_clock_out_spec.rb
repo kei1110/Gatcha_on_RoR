@@ -147,6 +147,67 @@ RSpec.describe "退勤忘れの翌日の出勤", type: :model do
         end
       end
     end
+
+    # 休暇の承認が前日の行を取ったあと、出勤が待ちに入ってから当日の行へ進む。
+    # 出勤が当日の行を先に取っていると、互いに相手を待って ActiveRecord::Deadlocked になる
+    it "前日と当日を含む休暇の承認と重なっても、互いに待ち合わず、承認のあとで判定する" do
+      missed = open_record
+      leave_type = create(:leave_type, system_type: :other, paid_leave: false)
+      today = create(:attendance_record, user:, work_date: Date.new(2026, 6, 2), status: :morning_half,
+                                         leave_type:, clock_in: nil)
+      leave = create(:leave_request, requester: user, leave_type:, start_date: work_date, end_date: today.work_date,
+                                     days_requested: 2, approval_status: :approved)
+      clock_in_pid = ActiveRecord::Base.connection.select_value("SELECT pg_backend_pid()")
+      at(2, 9) do
+        locked = Queue.new
+        approval = Thread.new do
+          approve_after_clock_in_waits(missed, leave, clock_in_pid, locked)
+        rescue StandardError => e
+          locked << e
+          e
+        end
+        expect(locked.pop).to eq(:ok)
+        expect(clock_in.error).to eq(:already_clocked_in) # 当日は全休になった
+        expect(approval.value).to eq(:approved)
+      end
+      expect([ missed, today ].map { _1.reload.status }).to all(eq("on_leave"))
+    end
+
+    def approve_after_clock_in_waits(missed, leave, clock_in_pid, locked)
+      ActiveRecord::Base.connection_pool.with_connection do |conn|
+        ActsAsTenant.with_tenant(org) do
+          AttendanceRecord.transaction do
+            AttendanceRecord.lock.find(missed.id)
+            locked << :ok
+            Timeout.timeout(5) do
+              sleep 0.01 until conn.select_value("SELECT pg_backend_pid() = ANY(pg_blocking_pids(#{clock_in_pid}))")
+            end
+            LeaveRequests::ApplyApproval.call(leave_request: leave, acting_user: approver)
+          end
+        end
+      end
+      :approved
+    end
+  end
+
+  { "本人" => :clock_in, "代理" => :proxy_clock_in }.each do |label, action|
+    it "#{label}の出勤をやり直すときは、前日の記録も読み直して判定する" do
+      missed = open_record
+      attempts = 0
+      allow(Clockings).to receive(:lock_open_record).and_wrap_original do |original, *args|
+        attempts += 1
+        # 1 回目が取り消されてロックが外れた間に、前日の出勤時刻の訂正などで、まだ勤務中とみなす記録に変わった
+        missed.update!(work_pattern: nil, clock_in: 1.hour.ago) if attempts == 2
+        original.call(*args)
+      end
+      allow(Clockings).to receive(:lock_record_for_clock_in).and_wrap_original do |original, *args|
+        raise ActiveRecord::RecordNotUnique, "当日の行が先にできた" if attempts == 1
+
+        original.call(*args)
+      end
+      at(2, 9) { expect(send(action).error).to eq(:still_working) }
+      expect(attempts).to eq(2)
+    end
   end
 
   { "本人" => :clock_out, "代理" => :proxy_clock_out }.each do |label, action|
