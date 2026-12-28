@@ -88,6 +88,29 @@ RSpec.describe "ProxyClockings", type: :request do
       end
     end
 
+    it "前日が退勤忘れの部下が増えても、問い合わせの数は増えない" do
+      add_missed = lambda do |target|
+        ActsAsTenant.with_tenant(org) do
+          create(:attendance_record, user: target, work_date: Date.new(2026, 6, 1), work_pattern: create(:work_pattern),
+                                     clock_in: Time.utc(2026, 6, 1, 0))
+        end
+      end
+      queries = lambda do
+        count = 0
+        counter = ->(*, payload) { count += 1 unless payload[:cached] || payload[:name] == "SCHEMA" }
+        ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { get proxy_clockings_path }
+        count
+      end
+      travel_to Time.utc(2026, 6, 2, 0) do
+        add_missed.call(sub)
+        get proxy_clockings_path # 初回だけの問い合わせを数えない
+        one = queries.call
+        2.times { add_missed.call(ActsAsTenant.with_tenant(org) { create(:user, organization: org, manager:) }) }
+        expect(queries.call).to eq(one)
+        expect(response.body.scan("の退勤が未入力です").size).to eq(3)
+      end
+    end
+
     it "前日が退勤忘れで当日が全休なら、代理退勤だけを出す" do
       travel_to Time.utc(2026, 6, 2, 0) do
         ActsAsTenant.with_tenant(org) do

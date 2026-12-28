@@ -13,7 +13,10 @@
     <% if Clockings.blocks_clock_in?(@attendance_record) %>
       今日も出勤する場合は、先にホームで退勤と出勤を打刻してください。そのあとでこの日の退勤時刻を申請すると、正しい時刻に直せます。<%= Clockings.clock_in_released_at(@attendance_record).in_time_zone(tz).strftime("%-m月%-d日 %-H:%M") %> からは、退勤を打たずに出勤できます。
     <% else %>
-      この日の退勤時刻を申請したら、ホームの「退勤」は押さないでください。押すと申請の内容と食い違い、承認できなくなります。今日の勤務を始めるときは「出勤」を押してください。
+      この日の退勤時刻を申請したら、ホームの「退勤」は押さないでください。押すと申請の内容と食い違い、承認できなくなります。
+      <% if Clockings::State.new(user: current_user).can_clock_in? %>
+        今日の勤務を始めるときは「出勤」を押してください。
+      <% end %>
     <% end %>
   </p>
 <% end %>

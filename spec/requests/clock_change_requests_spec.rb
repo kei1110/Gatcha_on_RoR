@@ -100,8 +100,15 @@ RSpec.describe "ClockChangeRequests", type: :request do
       caution = "ホームの「退勤」は押さないでください"
       # 出勤を許す時刻を過ぎたら、申請のあとに退勤を打たないよう注意する（打つと申請と食い違う）
       visit new_clock_change_request_path(attendance_record_id: yesterday.id)
-      expect(response.body).to include(caution)
+      invite = "今日の勤務を始めるときは「出勤」を押してください"
+      expect(response.body).to include(caution, invite)
       expect(response.body).not_to include(order)
+      # 当日が全休なら出勤は打てないので、出勤は案内しない
+      leave = ActsAsTenant.with_tenant(org) { create(:attendance_record, user:, work_date: org.today, status: :on_leave, clock_in: nil) }
+      visit new_clock_change_request_path(attendance_record_id: yesterday.id)
+      expect(response.body).to include(caution)
+      expect(response.body).not_to include(invite)
+      ActsAsTenant.with_tenant(org) { leave.destroy! }
       # まだ勤務中とみなす間は、先に退勤を打つ順序と、出勤できるようになる時刻を示す
       ActsAsTenant.with_tenant(org) { yesterday.update!(clock_in: 15.hours.ago) }
       visit new_clock_change_request_path(attendance_record_id: yesterday.id)

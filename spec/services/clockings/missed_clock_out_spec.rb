@@ -210,12 +210,20 @@ RSpec.describe "退勤忘れの翌日の出勤", type: :model do
     end
   end
 
+  it "出勤できるかの判定は、テナントが未設定の呼び出し元からでも動く" do
+    open_record
+    target = User.find(user.id)
+    ActsAsTenant.test_tenant = nil
+    ActsAsTenant.current_tenant = nil
+    at(2, 9) { expect(Clockings::State.new(user: target).can_clock_in?).to be(true) }
+  end
+
   { "本人" => :clock_out, "代理" => :proxy_clock_out }.each do |label, action|
     it "#{label}の退勤が対象を選んだあとに出勤が確定したら、前日の記録に退勤を入れない" do
       record = open_record
       at(2, 9) do
         # ロックを取る直前に、もう一方の出勤が確定した状態を作る
-        allow_any_instance_of(AttendanceRecord).to receive(:with_lock).and_wrap_original do |original, *args, &block|
+        allow_any_instance_of(AttendanceRecord).to receive(:with_lock).and_wrap_original do |original, _receiver, *args, &block|
           create(:attendance_record, user:, work_date: Date.new(2026, 6, 2), clock_in: Time.current)
           original.call(*args, &block)
         end

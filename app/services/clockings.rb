@@ -46,7 +46,8 @@ module Clockings
     user.attendance_records.awaiting_clock_out(window(today)).lock.first
   end
 
-  # 行ロックを取ったあとの再確認。待つ間に、退勤済みになったり後の日の出勤が確定したりしていないか
+  # 行ロックを取ったあとの再確認。待つ間に、退勤済みになったり後の日の出勤が確定したりしていないか。
+  # id だけで引くため、record は対象ユーザーの記録に絞り込んだものを渡すこと
   def self.still_awaiting_clock_out?(record, today)
     AttendanceRecord.awaiting_clock_out(window(today)).exists?(record.id)
   end
