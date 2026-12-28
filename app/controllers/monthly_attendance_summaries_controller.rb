@@ -78,10 +78,13 @@ class MonthlyAttendanceSummariesController < ApplicationController
   def summary_csv
     authorize MonthlyAttendanceSummary, :summary_csv?
     period = AttendancePeriod.new(organization: current_tenant, year_month: params[:year_month])
+    # 前の期を先に読む。間に前の期が再提出されても、「前の期が未提出」か「印あり」のどちらかで見つかる
+    previous_rows = policy_scope(MonthlyAttendanceSummary).where(year_month: period.prev.label).to_a
     # 集計中の行は値が未計算（0）ゆえ給与用 CSV に出さない（日次バッチが全員分を作る・§13.4）
     summaries = policy_scope(MonthlyAttendanceSummary).where.not(status: :aggregating)
                   .where(year_month: period.label).includes(:user, organization: :organization_setting).order(:user_id).to_a
-    return render(:summary_csv_confirmation) unless csv_confirmed?(summaries, period)
+    @year_month = period.label
+    return render(:summary_csv_confirmation) unless csv_confirmed?(summaries, previous_rows)
 
     stream_csv(MonthlySummaries::Csv::SummaryExporter.call(summaries:),
                "monthly_summary_#{period.label}.csv")
@@ -101,12 +104,11 @@ class MonthlyAttendanceSummariesController < ApplicationController
 
   # 古い値のまま給与計算へ渡さないよう、該当者がいれば氏名を示して確認を挟む（列は変えない・SPEC §6.4）。
   # 確認した顔ぶれが出力までに変わったら、もう一度確認する
-  def csv_confirmed?(summaries, period)
-    @year_month = period.label
-    @outdated = summaries.select(&:recalculation_needed?)
-    @unsettled = unsettled(summaries - @outdated,
-                           previous_rows: policy_scope(MonthlyAttendanceSummary).where(year_month: period.prev.label))
-    flagged = [ @outdated, @unsettled ].map { |rows| rows.map(&:id) }
+  def csv_confirmed?(summaries, previous_rows)
+    @deferred, closed = summaries.partition(&:deferred?)
+    @outdated, rest = closed.partition(&:recalculation_needed?)
+    @unsettled = unsettled(rest, previous_rows:)
+    flagged = [ @deferred, @outdated, @unsettled ].map { |rows| rows.map(&:id) }
     @confirmation = Digest::SHA256.hexdigest(flagged.to_json)
     flagged.all?(&:empty?) || params[:confirmed] == @confirmation
   end

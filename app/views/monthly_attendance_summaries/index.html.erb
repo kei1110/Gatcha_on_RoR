@@ -20,7 +20,7 @@
           <td><%= t("activerecord.attributes.monthly_attendance_summary.statuses.#{s.status}", default: s.status) %></td>
           <td>
             <% if s.closed? && s.recalculation_needed? %>
-              現在の記録と不一致
+              照合時に記録と不一致
             <% elsif @unsettled_ids.include?(s.id) %>
               前の期が未提出
             <% end %>

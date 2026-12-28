@@ -168,31 +168,37 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
       fine = ActsAsTenant.with_tenant(org) { create(:monthly_attendance_summary, year_month: "2026-04", status: :submitted) }
       marked
       get monthly_attendance_summaries_path, headers: host_headers
-      expect(page.css("tr").find { _1.text.include?("不一致花子") }.text).to include("現在の記録と不一致")
+      expect(page.css("tr").find { _1.text.include?("不一致花子") }.text).to include("照合時に記録と不一致")
       expect(page.css("input[name='summary_ids[]']").map { _1["value"] }).to eq([ fine.id.to_s ])
     end
 
-    it "上長の一覧には、部下以外と他組織の印を出さない" do
+    it "上長の一覧には、部下の印だけを出す（部下以外・他組織は出さない）" do
       manager = ActsAsTenant.with_tenant(org) { create(:user, :manager_role) }
       ActsAsTenant.with_tenant(create(:organization)) do
         create(:monthly_attendance_summary, status: :submitted, recalculation_needed_at: Time.current)
       end
+      ActsAsTenant.with_tenant(org) do
+        create(:monthly_attendance_summary, user: create(:user, manager:, name: "部下三郎"), status: :submitted,
+                                            recalculation_needed_at: Time.current)
+      end
       marked
       sign_in manager
       get monthly_attendance_summaries_path, headers: host_headers
-      expect(response.body).not_to include("現在の記録と不一致")
+      rows = page.css("tr").map(&:text).select { _1.include?("照合時に記録と不一致") }
+      expect(rows).to contain_exactly(a_string_including("部下三郎"))
     end
 
-    it "差戻し中の社員は、サマリ CSV の確認画面で再提出待ちと示す" do
-      marked.update!(status: :deferred, deferral_reason: "確認")
+    it "差戻し中の社員は、印がなくても、サマリ CSV の前に別枠で示す" do
+      marked.update!(status: :deferred, deferral_reason: "確認", recalculation_needed_at: nil)
       get summary_csv_monthly_attendance_summaries_path, params: { year_month: "2026-04" }, headers: host_headers
-      expect(page.at_css("#outdated-summaries").text).to include("差戻し中")
+      expect(page.at_css("#deferred-summaries").text).to include("不一致花子")
+      expect(page.at_css("#outdated-summaries")).to be_nil
     end
 
     it "差し戻した後は、一覧に不一致と出さない" do
       marked.update!(status: :deferred, deferral_reason: "確認")
       get monthly_attendance_summaries_path, headers: host_headers
-      expect(response.body).not_to include("現在の記録と不一致")
+      expect(response.body).not_to include("照合時に記録と不一致")
     end
 
     it "勤怠を元に戻して値が一致していれば、警告せず確定できる" do
@@ -249,6 +255,27 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
       expect(page.at_css("#outdated-summaries")).to be_nil
       get page.css("a").find { _1.text.include?("このまま CSV") }["href"], headers: host_headers
       expect(response.media_type).to eq("text/csv")
+    end
+
+    it "読み取りの間に前の期が再提出されても、確認を素通りしない" do
+      previous = ActsAsTenant.with_tenant(org) do
+        create(:monthly_attendance_summary, user: marked.user, year_month: "2026-03", status: :deferred, deferral_reason: "x")
+      end
+      marked.update!(recalculation_needed_at: nil)
+      # 1 つ目の読み取りの直後に、前の期の再提出に当たる更新を割り込ませる
+      done = false
+      interrupt = lambda do |*, payload|
+        next if done || !payload[:sql].match?(/SELECT "monthly_attendance_summaries"\.\*/)
+
+        done = true
+        previous.update_columns(status: MonthlyAttendanceSummary.statuses[:submitted])
+        marked.update_columns(recalculation_needed_at: Time.current)
+      end
+      ActiveSupport::Notifications.subscribed(interrupt, "sql.active_record") do
+        get summary_csv_monthly_attendance_summaries_path, params: { year_month: "2026-04" }, headers: host_headers
+      end
+      expect(done).to be(true)
+      expect(response.media_type).to eq("text/html")
     end
 
     it "別の月に該当者がいても、確認は挟まない" do

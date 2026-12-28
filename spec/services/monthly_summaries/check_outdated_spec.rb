@@ -281,17 +281,24 @@ RSpec.describe "締めた値と現在の勤怠の照合" do
       expect { correct_july { work("07-31", 8) } }.to change { Notification.where(source_type: :summary_outdated, target_user: user).count }.by(1)
     end
 
-    it "テナント文脈の外から呼んでも、締めの組織の中だけに送る" do
+    it "テナント文脈の外から呼んでも送れる" do
       august = correct_july { work("07-30", 8) }
       check = MonthlySummaries::CheckOutdated::Result.new(outdated: true, newly_marked: true, current_overtime_hours: 8)
-      ActsAsTenant.with_tenant(nil) { MonthlySummaries::NotifyOutdated.call(summary: august, check:) }
+      default = ActsAsTenant.test_tenant
+      begin
+        ActsAsTenant.test_tenant = nil # 残すと、文脈なしのときの代わりに使われる
+        ActsAsTenant.with_tenant(nil) { MonthlySummaries::NotifyOutdated.call(summary: august, check:) }
+      ensure
+        ActsAsTenant.test_tenant = default
+      end
       expect(Notification.where(source_type: :summary_outdated).pluck(:target_user_id)).to include(hr.id)
     end
 
     it "別の組織の文脈で提出すると、照合を飛ばさずに失敗する" do
       july = period("07")
       expect { ActsAsTenant.with_tenant(create(:organization)) { MonthlySummaries::Submit.call(user:, period: july) } }
-        .to raise_error(ArgumentError)
+        .to raise_error(ArgumentError, /with_tenant/)
+      expect(summary("07")).to be_nil
     end
 
     it "退職した上長には送らない" do
