@@ -50,11 +50,12 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
     expect(summary.reload).to be_aggregating
   end
 
-  it "退勤が未入力の日があれば、提出画面で警告する（提出はできる）" do
-    travel_to(Time.utc(2026, 3, 31, 15, 30)) # 日本時間 4/1 0:30（3/31 の夜勤が終わっていない）
+  it "集計に入らない日があれば、提出画面で理由とともに警告する（翌日に出勤済みなら提出はできる）" do
+    travel_to(Time.utc(2026, 3, 31, 15, 30)) # 日本時間 4/1 0:30（3/31 は、4/1 の出勤で退勤忘れになっている）
     summary = ActsAsTenant.with_tenant(org) do
       create(:attendance_record, user:, work_date: Date.new(2026, 3, 31), clock_in: Time.utc(2026, 3, 31, 13))
-      create(:attendance_record, :done, user:, work_date: Date.new(2026, 3, 30), clock_in: Time.utc(2026, 3, 30, 0))
+      create(:attendance_record, :done, user:, work_date: Date.new(2026, 3, 30), clock_in: Time.utc(2026, 3, 30, 0)) # 未割当
+      create(:attendance_record, :done, user:, work_date: Date.new(2026, 3, 29), clock_in: Time.utc(2026, 3, 29, 0), actual_work_hours: 8)
       create(:attendance_record, user:, work_date: Date.new(2026, 4, 1), clock_in: Time.utc(2026, 3, 31, 15)) # 期間外
       create(:attendance_record, user:, work_date: Date.new(2026, 3, 27), status: :afternoon_half,
              leave_type: create(:leave_type), clock_in: Time.utc(2026, 3, 27, 0)) # 出勤後に午後半休が承認された日
@@ -64,22 +65,69 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
       create(:monthly_attendance_summary, user:, year_month: "2026-03")
     end
     get monthly_attendance_summary_path(summary), headers: host_headers
-    warning = Nokogiri::HTML(response.body).at_css("#open-attendance-warning")
-    expect(warning.text).to include("退勤が未入力の日があります")
-    expect(warning.css("li").map(&:text)).to eq([ "2026-03-27", "2026-03-31" ])
+    warning = Nokogiri::HTML(response.body).at_css("#uncounted-warning")
+    expect(warning.css("li").map(&:text))
+      .to eq([ "2026-03-27（退勤が未入力）", "2026-03-30（勤務パターンが未割当）", "2026-03-31（退勤が未入力）" ])
 
     patch submit_monthly_attendance_summary_path(summary), headers: host_headers
     expect(summary.reload).to be_submitted
+
+    get monthly_attendance_summary_path(summary), headers: host_headers # 確定する人にも見せる
+    expect(Nokogiri::HTML(response.body).at_css("#uncounted-warning").text).to include("集計に入っていません", "2026-03-31")
   end
 
-  it "退勤がすべて入力済みなら警告しない" do
+  describe "まだ退勤を打てる記録が残っているとき" do
+    let(:open_record) do
+      ActsAsTenant.with_tenant(org) { create(:attendance_record, user:, work_date: Date.new(2026, 3, 31), clock_in: Time.utc(2026, 3, 31, 0)) }
+    end
+    let(:summary) { ActsAsTenant.with_tenant(org) { create(:monthly_attendance_summary, user:, year_month: "2026-03") } }
+
+    def page = Nokogiri::HTML(response.body)
+
+    before do
+      travel_to(Time.utc(2026, 4, 1, 0)) # 日本時間 4/1 9:00
+      open_record
+    end
+
+    it "提出ボタンを出さず、忘れた人には退勤を押さずに申請するよう案内する" do
+      get monthly_attendance_summary_path(summary), headers: host_headers
+      expect(page.at_css("#clock-out-pending").text).to include("2026-03-31", "「退勤」は押さず")
+      expect(page.at_css("#clock-out-pending a")["href"]).to eq(new_clock_change_request_path(attendance_record_id: open_record.id))
+      expect(response.body).not_to include(submit_monthly_attendance_summary_path(summary))
+
+      patch submit_monthly_attendance_summary_path(summary), headers: host_headers
+      expect(flash[:alert]).to include("退勤が記録されていない日がある")
+      expect(summary.reload).to be_aggregating
+    end
+
+    it "人事が見るときは、本人への依頼を案内する（申請は本人しか出せない）" do
+      sign_in(ActsAsTenant.with_tenant(org) { create(:user, :hr_admin) })
+      get monthly_attendance_summary_path(summary), headers: host_headers
+      expect(page.at_css("#clock-out-pending").text).to include("本人に")
+      expect(page.at_css("#clock-out-pending a")).to be_nil
+    end
+
+    it "退勤時刻を申請中なら、申請を促さず、退勤を押さないよう示す" do
+      ActsAsTenant.with_tenant(org) do
+        create(:clock_change_request, requester: user, attendance_record: open_record, change_type: :clock_out, new_clock_in: nil,
+                                      new_clock_out: Time.utc(2026, 3, 31, 9))
+      end
+      get monthly_attendance_summary_path(summary), headers: host_headers
+      expect(page.at_css("#clock-out-pending")).to be_nil
+      expect(response.body).to include("承認を待つ間、2026-03-31 の勤務の「退勤」は押さないでください")
+      patch submit_monthly_attendance_summary_path(summary), headers: host_headers
+      expect(flash[:alert]).to include("承認手続き中の申請")
+    end
+  end
+
+  it "退勤がすべて入力済みで計算済みなら警告しない" do
     summary = ActsAsTenant.with_tenant(org) do
-      create(:attendance_record, :done, user:, work_date: Date.new(2026, 3, 30), clock_in: Time.utc(2026, 3, 30, 0))
+      create(:attendance_record, :done, user:, work_date: Date.new(2026, 3, 30), clock_in: Time.utc(2026, 3, 30, 0), actual_work_hours: 8)
       create(:monthly_attendance_summary, user:, year_month: "2026-03")
     end
     get monthly_attendance_summary_path(summary), headers: host_headers
     expect(response.body).to include(submit_monthly_attendance_summary_path(summary))
-    expect(response.body).not_to include("退勤が未入力")
+    expect(response.body).not_to include("uncounted-warning")
   end
 
   it "退職した社員の分は、hr_admin が代理で提出できる" do

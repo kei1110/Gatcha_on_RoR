@@ -1,0 +1,8 @@
+<div id="uncounted-warning" class="banner banner-alert">
+  <%= message %>
+  <ul>
+    <% records.each do |r| %>
+      <li><%= r.work_date %>（<%= { clock_out_missing: "退勤が未入力", pattern_unassigned: "勤務パターンが未割当", not_calculated: "労働時間を計算できていない" }.fetch(r.uncounted_reason) %>）</li>
+    <% end %>
+  </ul>
+</div>
