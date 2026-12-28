@@ -52,6 +52,26 @@ RSpec.describe ClockChangeRequests::Withdraw do
     expect(record.reload.clock_out).to eq(new_out)
   end
 
+  describe "全休の日の撤回申請（全休が残る限り承認できない）" do
+    let(:user) { create(:user, manager: approver) }
+
+    it "申請を受け付けず、1 回きりの撤回の機会を残す" do
+      ccr.update!(approval_status: :approved, withdrawal_reason: nil)
+      record.update!(status: :on_leave, leave_type: create(:leave_type))
+      expect { Approvals::RequestWithdrawal.call(approvable: ccr.reload, requester: user, reason: "誤申請") }
+        .to raise_error(ActiveRecord::RecordInvalid)
+      expect(ccr.reload).to be_approved.and be_no_prior_withdrawal_round
+    end
+
+    it "撤回申請のあとに全休が承認されても、撤回の却下はできる" do
+      ccr.update!(approval_status: :approved, withdrawal_reason: nil)
+      Approvals::RequestWithdrawal.call(approvable: ccr.reload, requester: user, reason: "誤申請")
+      record.update!(status: :on_leave, leave_type: create(:leave_type))
+      Approvals::Reject.call(approvable: ccr.reload, approver:, comment: "全休のため")
+      expect(ccr.reload).to be_approved
+    end
+  end
+
   describe "退勤が未入力だった記録の撤回" do
     let(:pattern) { create(:work_pattern, start_time: "09:00", end_time: "18:00", break_minutes: 60) }
     let(:record) do

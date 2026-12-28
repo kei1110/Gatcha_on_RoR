@@ -46,7 +46,7 @@ class ProxyClockingsController < ApplicationController
 
   # 本人への代理打刻通知（§9.1・設計 §13③ — 暫定バナーを置換する恒久解決）。
   # remedy は「その時点で実際に可能な操作」のみ約束する（§11③ 虚偽 remedy 禁止 —
-  # CCR は clocked_out 記録が前提ゆえ、出勤直後は「退勤後に」と案内する）。
+  # 出勤時刻だけの CCR は退勤済みの記録が前提ゆえ、出勤直後は「退勤後に」と案内する）。
   # commit 後 best-effort（§9.5 — 通知失敗が打刻応答を覆さない）
   def notify_proxy_clocked(target, kind:, remedy:)
     Notifier.call(

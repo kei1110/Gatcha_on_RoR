@@ -22,7 +22,8 @@ class ClockChangeRequest < ApplicationRecord
   # 対象記録の状態は申請時だけ確かめる: 申請後に記録側が変わると、毎回の検証では却下も取消もできなくなり、
   # 承認待ちのまま締めの提出を止め続ける。承認・撤回承認の時点の食い違いは service の check_conflict! が止める
   validate :resulting_times_consistent, on: :create
-  validate :target_record_not_on_leave, on: :create
+  # 撤回の申請時にも確かめる: 全休が残る限り承認できず、1 回きりの撤回の機会だけを使い切ってしまう
+  validate :target_record_not_on_leave, if: -> { new_record? || (approval_status_changed? && withdrawal_requested?) }
   validate :target_record_clocked_in, on: :create
   validate :missing_clock_out_supplied, on: :create
   validate :requester_owns_target_record

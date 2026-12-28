@@ -1303,7 +1303,7 @@ stateDiagram-v2
     working --> clocked_out : 退勤打刻
     working --> morning_half : 午前半休の事後承認
     working --> afternoon_half : 午後半休の事後承認
-    morning_half --> morning_half : 午後の出勤・退勤打刻（時刻を記録・status 維持）
+    morning_half --> morning_half : 午後の出勤・退勤打刻（時刻を記録・status 維持。打刻変更の承認・撤回も同じ）
     afternoon_half --> afternoon_half : 午前の出勤・退勤打刻（時刻を記録・status 維持。打刻変更の承認・撤回も同じ）
     clocked_out --> clocked_out : 打刻変更承認（時刻を修正）
     working --> clocked_out : 打刻変更承認（未入力の退勤を追加）

@@ -49,6 +49,15 @@ RSpec.describe Clockings::ClockOut do
     end
   end
 
+  it "同僚が翌日に出勤していても、前日からの夜勤は退勤できる" do
+    record = create(:attendance_record, user:, work_date: Date.new(2026, 6, 1), clock_in: Time.utc(2026, 6, 1, 13))
+    create(:attendance_record, user: create(:user), work_date: Date.new(2026, 6, 2), clock_in: Time.utc(2026, 6, 1, 21))
+    travel_to Time.utc(2026, 6, 1, 22) do
+      expect(described_class.call(user:)).to be_success
+      expect(record.reload).to be_clocked_out
+    end
+  end
+
   it "翌日が休暇（打刻なし）でも、前日からの夜勤は退勤できる" do
     record = create(:attendance_record, user:, work_date: Date.new(2026, 6, 1), clock_in: Time.utc(2026, 6, 1, 13))
     create(:attendance_record, user:, work_date: Date.new(2026, 6, 2), status: :on_leave,
