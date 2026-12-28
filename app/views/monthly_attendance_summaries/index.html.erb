@@ -10,14 +10,21 @@
 </section>
 <%= form_with url: bulk_finalize_monthly_attendance_summaries_path, method: :patch do |f| %>
   <table>
-    <thead><tr><th></th><th>社員</th><th>対象月</th><th>状態</th><th></th></tr></thead>
+    <thead><tr><th></th><th>社員</th><th>対象月</th><th>状態</th><th>注意</th><th></th></tr></thead>
     <tbody>
       <% @summaries.each do |s| %>
         <tr>
-          <td><%= check_box_tag "summary_ids[]", s.id if s.submitted? %></td>
+          <td><%= check_box_tag "summary_ids[]", s.id if s.submitted? && !s.recalculation_needed? %></td>
           <td><%= s.user.employee_code %> <%= s.user.name %></td>
           <td><%= s.year_month %></td>
           <td><%= t("activerecord.attributes.monthly_attendance_summary.statuses.#{s.status}", default: s.status) %></td>
+          <td>
+            <% if s.closed? && s.recalculation_needed? %>
+              照合時に記録と不一致
+            <% elsif @unsettled_ids.include?(s.id) %>
+              前の期が未提出
+            <% end %>
+          </td>
           <td><%= link_to "詳細", monthly_attendance_summary_path(s) %></td>
         </tr>
       <% end %>

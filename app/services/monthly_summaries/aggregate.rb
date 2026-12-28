@@ -13,6 +13,9 @@ module MonthlySummaries
 
     def self.call(user:, period:, day_types: nil) = new(user:, period:, day_types:).call
 
+    # 現在の勤怠から数えた時間外（60h 超はここから決まる）。保存しない — 締めた行との照合に使う
+    def self.overtime_hours(user:, period:) = new(user:, period:).overtime_hours
+
     def initialize(user:, period:, day_types: nil)
       @user = user
       @period = period
@@ -26,6 +29,8 @@ module MonthlySummaries
         summary
       end
     end
+
+    def overtime_hours = ActsAsTenant.with_tenant(@user.organization) { total_overtime_hours }
 
     private
 

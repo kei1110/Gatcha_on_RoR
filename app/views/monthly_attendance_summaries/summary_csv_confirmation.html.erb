@@ -1,0 +1,33 @@
+<h1><%= @year_month %> の月次サマリ CSV</h1>
+<% if @deferred.any? %>
+  <div id="deferred-summaries" class="banner banner-alert">
+    次の社員は、差戻し中で再提出を待っています。このまま出力すると、差し戻す前の値が CSV に入ります:
+    <ul>
+      <% @deferred.each do |s| %>
+        <li><%= link_to "#{s.user.employee_code} #{s.user.name}", monthly_attendance_summary_path(s) %></li>
+      <% end %>
+    </ul>
+  </div>
+<% end %>
+<% if @outdated.any? %>
+  <div id="outdated-summaries" class="banner banner-alert">
+    次の社員は、照合したときに総残業が記録と一致しませんでした。このまま出力すると、締めたときの値が CSV に入ります:
+    <ul>
+      <% @outdated.each do |s| %>
+        <li><%= link_to "#{s.user.employee_code} #{s.user.name}", monthly_attendance_summary_path(s) %></li>
+      <% end %>
+    </ul>
+  </div>
+<% end %>
+<% if @unsettled.any? %>
+  <div id="unsettled-summaries" class="banner banner-alert">
+    次の社員は、前の期がまだ提出されていません。期をまたぐ週の勤怠が直されると、総残業が変わることがあります:
+    <ul>
+      <% @unsettled.each do |s| %>
+        <li><%= link_to "#{s.user.employee_code} #{s.user.name}", monthly_attendance_summary_path(s) %></li>
+      <% end %>
+    </ul>
+  </div>
+<% end %>
+<p><%= link_to "このまま CSV をダウンロード", summary_csv_monthly_attendance_summaries_path(year_month: @year_month, confirmed: @confirmation), data: { turbo: false } %></p>
+<p><%= link_to "月次締めへ戻る", monthly_attendance_summaries_path %></p>

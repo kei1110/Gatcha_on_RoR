@@ -10,7 +10,7 @@ module MonthlySummaries
       ActsAsTenant.with_tenant(org) do # §3.6 必須（リクエスト文脈なし）
         MonthlyAttendanceSummary.where(id: summary_ids).find_each do |summary|
           Finalize.call(summary:) if summary.submitted? # 唯一経路・冪等（非 submitted skip）
-        rescue AASM::InvalidTransition, ActiveRecord::RecordInvalid => e
+        rescue AASM::InvalidTransition, ActiveRecord::RecordInvalid, Finalize::OutdatedError => e
           Rails.logger.warn("[BulkFinalize] skip ##{summary.id}: #{e.class}") # 1 件失敗を隔離（4-1 で通知）
         end
       end
