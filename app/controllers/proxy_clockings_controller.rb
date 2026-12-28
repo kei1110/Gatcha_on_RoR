@@ -10,9 +10,9 @@ class ProxyClockingsController < ApplicationController
     ids = @targets.map(&:id)
     # 打刻状態を 1 クエリ先読み（per-row N+1 回避・§R-10）
     @open = AttendanceRecord.awaiting_clock_out(Clockings.window(@today))
-                            .where(user_id: ids).index_by(&:user_id)
-    @done_today = AttendanceRecord.where(user_id: ids, work_date: @today)
-                                  .reject { _1.on_duty? || _1.awaiting_clock_in? }.index_by(&:user_id)
+                            .where(user_id: ids).includes(:work_pattern, :organization).index_by(&:user_id)
+    today_records = AttendanceRecord.where(user_id: ids, work_date: @today).index_by(&:user_id)
+    @can_clock_in = ids.select { Clockings.can_clock_in?(today_record: today_records[_1], open_record: @open[_1]) }.to_set
   end
 
   def clock_in

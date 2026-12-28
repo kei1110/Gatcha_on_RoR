@@ -33,7 +33,7 @@ module Clockings
         result =
           begin
             record.with_lock do
-              next failure(:not_working) unless record.on_duty?
+              next failure(:not_working) unless Clockings.still_awaiting_clock_out?(record, today)
 
               previous = record.dup   # 変更前スナップショット（before-values）
               record.update!(

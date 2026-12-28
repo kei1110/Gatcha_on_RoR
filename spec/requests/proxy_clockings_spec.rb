@@ -67,6 +67,62 @@ RSpec.describe "ProxyClockings", type: :request do
       end
     end
 
+    it "前日の退勤忘れ: まだ勤務中とみなす間は代理退勤だけ、過ぎたら代理出勤も出して選び方を案内する" do
+      ActsAsTenant.with_tenant(org) do
+        create(:attendance_record, user: sub, work_date: Date.new(2026, 6, 1), clock_in: Time.utc(2026, 6, 1, 0))
+      end
+      buttons = [ clock_in_proxy_clocking_path(sub), clock_out_proxy_clocking_path(sub) ]
+      paths = -> { Nokogiri::HTML(response.body).css("form").map { _1["action"] } & buttons }
+      travel_to Time.utc(2026, 6, 1, 15, 59) do # JST 6/2 00:59（出勤の 15 時間 59 分後）
+        get proxy_clockings_path
+        expect(paths.call).to eq([ clock_out_proxy_clocking_path(sub) ])
+      end
+      travel_to Time.utc(2026, 6, 1, 16) do
+        get proxy_clockings_path
+        expect(paths.call).to contain_exactly(clock_in_proxy_clocking_path(sub), clock_out_proxy_clocking_path(sub))
+        expect(response.body).to include("2026/06/01 の退勤が未入力です")
+        post clock_in_proxy_clocking_path(sub), params: { proxy_clock_reason: "forgot_punch" }
+        get proxy_clockings_path
+        expect(paths.call).to eq([ clock_out_proxy_clocking_path(sub) ])
+        expect(response.body).not_to include("の退勤が未入力です")
+      end
+    end
+
+    it "前日が退勤忘れの部下が増えても、問い合わせの数は増えない" do
+      add_missed = lambda do |target|
+        ActsAsTenant.with_tenant(org) do
+          create(:attendance_record, user: target, work_date: Date.new(2026, 6, 1), work_pattern: create(:work_pattern),
+                                     clock_in: Time.utc(2026, 6, 1, 0))
+        end
+      end
+      queries = lambda do
+        count = 0
+        counter = ->(*, payload) { count += 1 unless payload[:cached] || payload[:name] == "SCHEMA" }
+        ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { get proxy_clockings_path }
+        count
+      end
+      travel_to Time.utc(2026, 6, 2, 0) do
+        add_missed.call(sub)
+        get proxy_clockings_path # 初回だけの問い合わせを数えない
+        one = queries.call
+        2.times { add_missed.call(ActsAsTenant.with_tenant(org) { create(:user, organization: org, manager:) }) }
+        expect(queries.call).to eq(one)
+        expect(response.body.scan("の退勤が未入力です").size).to eq(3)
+      end
+    end
+
+    it "前日が退勤忘れで当日が全休なら、代理退勤だけを出す" do
+      travel_to Time.utc(2026, 6, 2, 0) do
+        ActsAsTenant.with_tenant(org) do
+          create(:attendance_record, user: sub, work_date: Date.new(2026, 6, 1), clock_in: Time.utc(2026, 6, 1, 0))
+          create(:attendance_record, user: sub, work_date: Date.new(2026, 6, 2), status: :on_leave, clock_in: nil)
+        end
+        get proxy_clockings_path
+        expect(response.body).to include(clock_out_proxy_clocking_path(sub))
+        expect(response.body).not_to include(clock_in_proxy_clocking_path(sub))
+      end
+    end
+
     it "前日が退勤忘れでも、当日が退勤済みなら退勤ボタンを出さない" do
       travel_to Time.utc(2026, 6, 2, 9) do # JST 6/2 18:00
         ActsAsTenant.with_tenant(org) do

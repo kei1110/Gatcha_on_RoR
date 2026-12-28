@@ -81,6 +81,24 @@ RSpec.describe "Home", type: :request do
     end
   end
 
+  it "前日の退勤忘れ: 出勤と退勤の両方を押せて選び方を案内し、出勤後は退勤忘れのバナーに変わる" do
+    missed = ActsAsTenant.with_tenant(org) do
+      create(:attendance_record, user:, work_date: Date.new(2026, 5, 31), clock_in: Time.utc(2026, 5, 31, 0))
+    end
+    host! tenant_host(org)
+    travel_to Time.utc(2026, 6, 1, 0) do # JST 6/1 09:00
+      visit_home
+      disabled = Nokogiri::HTML(response.body).css("button").to_h { [ _1.text.strip, _1.key?("disabled") ] }
+      expect(disabled).to include("出勤" => false, "退勤" => false)
+      expect(response.body).to include("2026年5月31日 の退勤が記録されていません")
+      post clock_in_clocking_path
+      visit_home
+      expect(response.body).not_to include("2026年5月31日 の退勤が記録されていません")
+      expect(response.body).to include("2026年5月31日 の退勤記録がありません",
+                                       new_clock_change_request_path(attendance_record_id: missed.id))
+    end
+  end
+
   it "退勤忘れ: window 外の取り残し working で警告バナー" do
     ActsAsTenant.with_tenant(org) do
       create(:attendance_record, user:, work_date: Date.new(2026, 5, 29),

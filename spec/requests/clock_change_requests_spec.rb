@@ -96,13 +96,32 @@ RSpec.describe "ClockChangeRequests", type: :request do
         record.destroy!
         create(:attendance_record, user:, work_date: Date.new(2026, 5, 31), clock_in: Time.utc(2026, 5, 31, 0))
       end
+      order = "先にホームで退勤と出勤を打刻してください"
+      caution = "ホームの「退勤」は押さないでください"
+      # 出勤を許す時刻を過ぎたら、申請のあとに退勤を打たないよう注意する（打つと申請と食い違う）
       visit new_clock_change_request_path(attendance_record_id: yesterday.id)
-      expect(response.body).to include("先にホームで退勤と出勤を打刻してください")
+      invite = "今日の勤務を始めるときは「出勤」を押してください"
+      expect(response.body).to include(caution, invite)
+      expect(response.body).not_to include(order)
+      # 当日が全休なら出勤は打てないので、出勤は案内しない
+      leave = ActsAsTenant.with_tenant(org) { create(:attendance_record, user:, work_date: org.today, status: :on_leave, clock_in: nil) }
+      visit new_clock_change_request_path(attendance_record_id: yesterday.id)
+      expect(response.body).to include(caution)
+      expect(response.body).not_to include(invite)
+      ActsAsTenant.with_tenant(org) { leave.destroy! }
+      # まだ勤務中とみなす間は、先に退勤を打つ順序と、出勤できるようになる時刻を示す
+      ActsAsTenant.with_tenant(org) { yesterday.update!(clock_in: 15.hours.ago) }
+      visit new_clock_change_request_path(attendance_record_id: yesterday.id)
+      expect(response.body).to include(order, 1.hour.from_now.in_time_zone(org.time_zone).strftime("%-m月%-d日 %-H:%M"))
+      expect(response.body).not_to include(caution)
       ActsAsTenant.with_tenant(org) { yesterday.update!(status: :morning_half) } # 半休の日も同じ
       visit new_clock_change_request_path(attendance_record_id: yesterday.id)
-      expect(response.body).to include("先にホームで退勤と出勤を打刻してください")
+      expect(response.body).to include(order)
+      expect(response.body).not_to include(caution)
+      # もう退勤を打てない古い記録には、どちらも出さない
       visit new_clock_change_request_path(attendance_record_id: open_record.id)
-      expect(response.body).not_to include("先にホームで退勤と出勤を打刻してください")
+      expect(response.body).not_to include(order)
+      expect(response.body).not_to include(caution)
     end
 
     it "選択画面は、他人の記録・打刻のない日・古い退勤済みを出さず、退勤忘れは古くても出す" do

@@ -28,6 +28,14 @@ class ScheduledWindow
     @pattern.night_shift? && @pattern.start_time > @pattern.end_time ? base + 1.day : base
   end
 
+  # 午後半休は残り半日（所定の半分 + 午後半休の休憩）で終わる。午前半休の終業は 1 日の終業と同じ。
+  # 早退の判定は午後半休を一律で免除するため、この時刻を使わない（SPEC §5.4）
+  def end_at_for(day_part)
+    return end_at unless day_part == :afternoon_half
+
+    start_at + (@pattern.standard_work_hours / 2).hours + break_minutes_for(day_part).minutes
+  end
+
   def core_start_at
     return nil unless @pattern.flextime?
 
