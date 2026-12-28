@@ -71,12 +71,14 @@ RSpec.describe "LeaveRequests", type: :request do
       end
     end
 
+    # 画面全体から数字を探すと、毎回変わる署名（CSRF トークンなど）に偶然当たる。見積りの枠の中だけを見る
+    def estimate_text = Nokogiri::HTML(response.body).at_css("turbo-frame#leave_estimate").text.squish
+
     it "日数と残高状態を含む frame を返す" do
       get preview_leave_requests_url(host: tenant_host(org)),
           params: { leave_type_id: paid.id, start_date: "2026-05-01", end_date: "2026-05-01", half_day_type: "none" }
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("leave_estimate")   # turbo_frame_tag id
-      expect(response.body).to include("1")                # days_requested
+      expect(estimate_text).to include("取得日数: 1.0 日", "申請後 9.0 日") # 申請する日数・残り 10 日から引いた日数
     end
 
     it "requester_id を渡しても自分の見積りのみ（他者残高を漏らさない・C3）" do
@@ -89,8 +91,8 @@ RSpec.describe "LeaveRequests", type: :request do
           params: { leave_type_id: paid.id, start_date: "2026-05-01", end_date: "2026-05-01",
                     half_day_type: "none", requester_id: other.id }
       expect(response).to have_http_status(:ok)
-      expect(response.body).not_to include("999")  # other の残高は漏れない（load-bearing）
-      expect(response.body).to include("10")        # current_user 自身の確定残
+      expect(estimate_text).not_to include("99")      # other の残高（999 日・申請後 998 日）は漏れない（load-bearing）
+      expect(estimate_text).to include("10.0 日", "申請後 9.0 日") # current_user 自身の残高
     end
   end
 end
