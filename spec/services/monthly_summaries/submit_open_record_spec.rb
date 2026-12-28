@@ -106,8 +106,18 @@ RSpec.describe MonthlySummaries::Submit, "退勤を打てる記録が残って�
       expect(submit("08-01 09:00")).to have_attributes(work_days: 1, total_work_hours: 8)
     end
 
+    it "締めた期へもう一度提出を送っても、勤怠を計算し直さない（漏れたまま警告だけが消える）" do
+      %i[submitted finalized].each do |status|
+        MonthlyAttendanceSummary.delete_all
+        create(:monthly_attendance_summary, user:, year_month: "2026-07", status:)
+        expect { submit("08-01 09:00") }.to raise_error(AASM::InvalidTransition)
+        expect(user.attendance_records.uncounted.count).to eq(1)
+      end
+    end
+
     it "計算にまた失敗しても、提出は止めない" do
-      allow(Clockings::Recalculate).to receive(:call).and_raise("計算の失敗")
+      # SQL の失敗。savepoint がないと、提出のトランザクションごと使えなくなる
+      allow(Clockings::Recalculate).to receive(:call) { ActiveRecord::Base.connection.execute("SELECT 1/0") }
       expect(Rails.error).to receive(:report)
       expect(submit("08-01 09:00")).to have_attributes(status: "submitted", work_days: 0)
     end

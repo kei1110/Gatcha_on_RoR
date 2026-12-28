@@ -96,7 +96,8 @@ module Clockings
   # 計算 8 列の再計算を打刻保全しつつ実行（ClockOut / ProxyClockOut 共有）。
   # 例外 = 実装バグだが打刻はブロックしない（8 列 NULL に閉じ Sentry へ・1-2 設計 R4）。恒久は 4-2 バッチ
   def self.recalculate_safely(record)
-    Clockings::Recalculate.call(record:)
+    # savepoint で囲む。トランザクションの中から呼ばれて SQL が失敗しても、外側は続けられる
+    AttendanceRecord.transaction(requires_new: true) { Clockings::Recalculate.call(record:) }
   rescue StandardError => e
     Rails.error.report(e, severity: :error,
                           context: { attendance_record_id: record.id }, source: "clockings")

@@ -18,7 +18,7 @@
 <% end %>
 
 <% if @summary.closed? && @uncounted.any? %>
-  <%= render "uncounted_warning", records: @uncounted, message: "以下の日の勤務は、この集計に入っていません。直すには差し戻してください:" %>
+  <%= render "uncounted_warning", records: @uncounted, summary: @summary %>
 <% end %>
 
 <% if @summary.aggregating? %>
@@ -43,10 +43,10 @@
     <p>承認手続き中・申請中の申請があるため提出できません:</p>
     <ul>
       <% @pending.started.each do |r| %><li>承認進行中: <%= r.class.model_name.human %> #<%= r.id %></li><% end %>
-      <% @pending.not_started.each do |r| %><li>申請中（キャンセルで提出可）: <%= r.class.model_name.human %> #<%= r.id %></li><% end %>
+      <% @pending.not_started.each do |r| %><li><%= @open_record ? "申請中" : "申請中（キャンセルで提出可）" %>: <%= r.class.model_name.human %> #<%= r.id %></li><% end %>
     </ul>
     <% if @open_record && @pending.clock_change_for?(@open_record) %>
-      <p>承認を待つ間、<%= @open_record.work_date %> の勤務の「退勤」は押さないでください。押すと承認できなくなります</p>
+      <p>承認を待つ間、<%= @open_record.work_date %> の勤務の「退勤」は押さないでください。押すと承認できなくなります。まだ勤務中なら、申請を取り消し、終わったときに退勤を打刻してください</p>
     <% end %>
     <%= button_to "提出", submit_monthly_attendance_summary_path(@summary), method: :patch, disabled: true %>
   <% elsif @open_record %>
@@ -56,15 +56,21 @@
         <ul>
           <li>すでに勤務を終えているなら、「退勤」は押さず、<%= link_to "実際の退勤時刻を申請", new_clock_change_request_path(attendance_record_id: @open_record.id) %>してください。承認されると提出できます</li>
           <li>まだ勤務中なら、終わったときに退勤を打刻してください</li>
+          <% if Clockings.blocks_clock_in?(@open_record) %>
+            <li>
+              次の出勤は、<%= Clockings.clock_in_released_at(@open_record).in_time_zone(@summary.organization.time_zone).strftime("%-m月%-d日 %-H:%M") %> から、退勤を打たずにできます。
+              それより前に出勤するときは、退勤と出勤を打刻したあとで実際の退勤時刻を申請し、承認されてから提出してください
+            </li>
+          <% end %>
         </ul>
       <% else %>
         本人に、実際の退勤時刻の申請（まだ勤務中なら、終わったときの退勤の打刻）を依頼してください。
+        勤務を終えている人に代理退勤を使わないでください。押した時刻まで働いた記録になります。
       <% end %>
     </div>
   <% else %>
     <% if @uncounted.any? %>
-      <%= render "uncounted_warning", records: @uncounted,
-            message: "このまま提出すると、以下の日の勤務は集計に入りません。退勤が未入力の日は、提出する前に打刻変更を申請してください（提出後は申請できません）:" %>
+      <%= render "uncounted_warning", records: @uncounted, summary: @summary %>
     <% end %>
     <%= button_to (@summary.deferred? ? "再提出" : "提出"), submit_monthly_attendance_summary_path(@summary), method: :patch %>
   <% end %>

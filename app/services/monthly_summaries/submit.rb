@@ -41,15 +41,14 @@ module MonthlySummaries
       raise ArgumentError, "社員の組織の with_tenant 内で呼ぶこと" unless ActsAsTenant.current_tenant&.id == @user.organization_id
       raise PeriodNotEndedError unless @period.ended?
       raise ShiftNotEndedError if self.class.shift_open?(user: @user, period: @period)
-      raise_if_requests_pending
-      raise ClockOutPendingError if self.class.open_record(user: @user, period: @period)
 
-      calculate_missing_hours
       following = check = nil
       submitted = ActiveRecord::Base.transaction do
         following = lock_rows[@period.next.label]
-        raise_if_requests_pending # 締めの行をロックしてから確かめ直す
+        raise Approvals::ConflictError if PendingRequests.new(user: @user, period: @period).any?
+        raise ClockOutPendingError if self.class.open_record(user: @user, period: @period)
 
+        calculate_missing_hours
         summary = Aggregate.call(user: @user, period: @period)
         summary.submit!
         check = CheckOutdated.call(summary: following) if following&.closed?
@@ -61,12 +60,9 @@ module MonthlySummaries
 
     private
 
-    def raise_if_requests_pending
-      raise Approvals::ConflictError if PendingRequests.new(user: @user, period: @period).any?
-    end
-
     # 退勤の commit と労働時間の計算の間に提出が入った日や、計算に失敗した日を計算し直す。
-    # また失敗しても提出は止めない（画面で警告する）。例外を握るので、トランザクションの外で行う
+    # また失敗しても提出は止めない（画面で警告する）。必ず submit! と同じトランザクションで行う: 締めた期への
+    # 提出は submit! が拒むので、一緒に巻き戻る。外で行うと、集計から漏れたまま画面の警告だけが消える
     def calculate_missing_hours
       @user.attendance_records.uncounted.where(work_date: @period.range).where.not(clock_out: nil).where.not(work_pattern_id: nil)
            .each { Clockings.recalculate_safely(_1) }

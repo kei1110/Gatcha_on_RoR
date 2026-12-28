@@ -66,14 +66,19 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
     end
     get monthly_attendance_summary_path(summary), headers: host_headers
     warning = Nokogiri::HTML(response.body).at_css("#uncounted-warning")
-    expect(warning.css("li").map(&:text))
-      .to eq([ "2026-03-27（退勤が未入力）", "2026-03-30（勤務パターンが未割当）", "2026-03-31（退勤が未入力）" ])
+    expect(warning.css("li").map(&:text)).to match([ a_string_including("2026-03-27: 退勤が未入力", "打刻変更を申請してください"),
+                                                     a_string_including("2026-03-30: 勤務パターンが未割当"),
+                                                     a_string_including("2026-03-31: 退勤が未入力") ])
 
     patch submit_monthly_attendance_summary_path(summary), headers: host_headers
     expect(summary.reload).to be_submitted
 
-    get monthly_attendance_summary_path(summary), headers: host_headers # 確定する人にも見せる
-    expect(Nokogiri::HTML(response.body).at_css("#uncounted-warning").text).to include("集計に入っていません", "2026-03-31")
+    ActsAsTenant.with_tenant(org) { user.update!(manager: create(:user, :manager_role)) }
+    sign_in user.manager # 確定する人にも見せる
+    get monthly_attendance_summary_path(summary), headers: host_headers
+    warning = Nokogiri::HTML(response.body).at_css("#uncounted-warning")
+    expect(warning.text).to include("この集計に入っていません", "差し戻してから本人が打刻変更を申請")
+    expect(warning.css("li").map { _1.text[0, 10] }).to eq(%w[2026-03-27 2026-03-30 2026-03-31])
   end
 
   describe "まだ退勤を打てる記録が残っているとき" do
@@ -103,8 +108,36 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
     it "人事が見るときは、本人への依頼を案内する（申請は本人しか出せない）" do
       sign_in(ActsAsTenant.with_tenant(org) { create(:user, :hr_admin) })
       get monthly_attendance_summary_path(summary), headers: host_headers
-      expect(page.at_css("#clock-out-pending").text).to include("本人に")
+      expect(page.at_css("#clock-out-pending").text).to include("本人に", "代理退勤を使わないでください")
       expect(page.at_css("#clock-out-pending a")).to be_nil
+    end
+
+    it "まだ出勤できない間は、今日も出勤する場合の手順と時刻を示す" do
+      get monthly_attendance_summary_path(summary), headers: host_headers # 3/31 9:00 の出勤から 16 時間は過ぎている
+      expect(page.at_css("#clock-out-pending").text).not_to include("次の出勤は")
+      open_record.update!(clock_in: Time.utc(2026, 3, 31, 11)) # 20:00 の呼び出し
+      get monthly_attendance_summary_path(summary), headers: host_headers
+      expect(page.at_css("#clock-out-pending").text).to include("次の出勤は、4月1日 12:00 から")
+    end
+
+    it "退職した社員の分は、待たせずに提出でき、退勤時刻を入れられないことを示す" do
+      sign_in(ActsAsTenant.with_tenant(org) { create(:user, :hr_admin) })
+      get monthly_attendance_summaries_path, headers: host_headers # 無効にする前に、人事への切り替えを済ませる
+      ActsAsTenant.with_tenant(org) { user.update!(active: false) }
+      get monthly_attendance_summary_path(summary), headers: host_headers
+      expect(page.at_css("#uncounted-warning").text).to include("このシステムでは入れられません")
+      expect(response.body).to include(submit_monthly_attendance_summary_path(summary))
+    end
+
+    it "計算できていない日は、提出の前後で直し方を分けて示す" do
+      ActsAsTenant.with_tenant(org) do
+        open_record.update!(status: :clocked_out, clock_out: Time.utc(2026, 3, 31, 9), work_pattern: create(:work_pattern))
+      end
+      get monthly_attendance_summary_path(summary), headers: host_headers
+      expect(page.at_css("#uncounted-warning").text).to include("提出のときに計算し直します")
+      summary.update!(status: :submitted)
+      get monthly_attendance_summary_path(summary), headers: host_headers
+      expect(page.at_css("#uncounted-warning").text).to include("差し戻して再提出すると計算し直します")
     end
 
     it "退勤時刻を申請中なら、申請を促さず、退勤を押さないよう示す" do
@@ -114,7 +147,8 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
       end
       get monthly_attendance_summary_path(summary), headers: host_headers
       expect(page.at_css("#clock-out-pending")).to be_nil
-      expect(response.body).to include("承認を待つ間、2026-03-31 の勤務の「退勤」は押さないでください")
+      expect(response.body).to include("承認を待つ間、2026-03-31 の勤務の「退勤」は押さないでください", "まだ勤務中なら、申請を取り消し")
+      expect(response.body).not_to include("キャンセルで提出可")
       patch submit_monthly_attendance_summary_path(summary), headers: host_headers
       expect(flash[:alert]).to include("承認手続き中の申請")
     end
