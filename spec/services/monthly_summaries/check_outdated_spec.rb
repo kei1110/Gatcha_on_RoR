@@ -252,6 +252,7 @@ RSpec.describe "締めた値と現在の勤怠の照合" do
       create(:user, :manager_role, organization: org)
       other_org = create(:organization)
       ActsAsTenant.with_tenant(other_org) { create(:user, :hr_admin, organization: other_org) }
+      expect(Notifier).to receive(:call).twice.and_call_original # 他組織宛ては保存でも拒まれるので、呼ぶ前に数える
       correct_july { work("07-31", 8) }
       sent_to = ActsAsTenant.without_tenant { Notification.where(source_type: :summary_outdated).pluck(:target_user_id) }
       expect(sent_to).to contain_exactly(hr.id, user.manager_id)
