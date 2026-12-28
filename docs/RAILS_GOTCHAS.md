@@ -362,6 +362,14 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 
 ---
 
+### 1 列の status に「休暇」と「勤務中」が同居すると、status だけの判定が半休を取りこぼす（verified 2026-12-28）
+
+- **WHAT**: 出勤・退勤・ホーム・代理打刻一覧が `status: :working` で勤務中を判定しており、半休の日は出勤も退勤も打刻できなかった（半休は打刻の前後で status が変わらない）
+- **WHY**: 半休の承認が `working` を上書きする経路も、打刻より先に行を作る経路もある。`working` だけを見る述語は、どちらの順でも半休を「勤務していない」と読む
+- **HOW**: 勤務中かどうかは `AttendanceRecord.working_within` / `awaiting_clock_out` / `#on_duty?` を通す。これから出勤できる行かは `#awaiting_clock_in?`。`working?` や「当日の行があるか」を直接の判定に使わない
+
+---
+
 ## テスト / 検証プロセス
 
 ### 途中のレコードを factory で作る request spec は「そこへ至る入口が無い」ことを検出できない（verified 2026-12-28）

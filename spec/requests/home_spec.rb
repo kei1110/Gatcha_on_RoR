@@ -73,8 +73,7 @@ RSpec.describe "Home", type: :request do
       expect(response.body).to include("出勤中")
       expect(buttons.call).to include("出勤" => true, "退勤" => false)
     end
-    travel_to Time.utc(2026, 6, 1, 9) do
-      sign_in user # 時間が空くとセッションが切れる
+    travel_to Time.utc(2026, 6, 1, 4, 10) do # セッションの時間切れより前に退勤する
       post clock_out_clocking_path
       visit_home
       expect(response.body).to include("退勤済", new_clock_change_request_path(attendance_record_id: record.id))
