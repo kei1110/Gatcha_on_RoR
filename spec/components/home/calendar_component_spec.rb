@@ -26,6 +26,16 @@ RSpec.describe Home::CalendarComponent, type: :component do
       expect(c.classify(Date.new(2026, 6, 10))).to eq(:stale_working)
     end
 
+    it "半休でも、出勤して退勤が未入力なら勤務中・退勤忘れとして示す" do
+      records = [ 15, 10 ].to_h do |day|
+        date = Date.new(2026, 6, day)
+        [ date, build(:attendance_record, work_date: date, status: :morning_half) ]
+      end
+      c = component(records:)
+      expect(c.classify(Date.new(2026, 6, 15))).to eq(:working)
+      expect(c.classify(Date.new(2026, 6, 10))).to eq(:stale_working)
+    end
+
     it "clocked_out は :clocked_out（過去日でも当日でも）" do
       records = {
         Date.new(2026, 6, 10) => build(:attendance_record, :done, work_date: Date.new(2026, 6, 10)),

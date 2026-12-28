@@ -98,6 +98,9 @@ RSpec.describe "ClockChangeRequests", type: :request do
       end
       visit new_clock_change_request_path(attendance_record_id: yesterday.id)
       expect(response.body).to include("先にホームで退勤と出勤を打刻してください")
+      ActsAsTenant.with_tenant(org) { yesterday.update!(status: :morning_half) } # 半休の日も同じ
+      visit new_clock_change_request_path(attendance_record_id: yesterday.id)
+      expect(response.body).to include("先にホームで退勤と出勤を打刻してください")
       visit new_clock_change_request_path(attendance_record_id: open_record.id)
       expect(response.body).not_to include("先にホームで退勤と出勤を打刻してください")
     end

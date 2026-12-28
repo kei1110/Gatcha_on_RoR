@@ -30,6 +30,21 @@ module Clockings
     record if record.awaiting_clock_in?
   end
 
+  # 出勤打刻の 1 回だけのやり直し。当日の行が無いと確かめた直後に半休が承認されて行ができると
+  # RecordNotUnique になるが、読み直せばその行へ出勤を入れられる。2 回目の失敗は呼び出し側が受ける。
+  # 失敗した INSERT でトランザクションは使えなくなるため、必ずトランザクションの外側を包む
+  def self.retry_once_on_conflict
+    retried = false
+    begin
+      yield
+    rescue ActiveRecord::RecordNotUnique
+      raise if retried
+
+      retried = true
+      retry
+    end
+  end
+
   # note の ； 連結（SPEC §6.1・代理打刻 / 4-2 インターバル不足が共有）
   def self.append_note(existing, fragment)
     existing.present? ? "#{existing}；#{fragment}" : fragment

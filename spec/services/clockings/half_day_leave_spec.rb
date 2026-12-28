@@ -146,39 +146,114 @@ RSpec.describe "半休の日の打刻", type: :model do
     end
   end
 
+  it "同僚の未出勤の半休の記録には、本人の出勤も代理の出勤も触れない" do
+    mate = create(:user, manager: approver)
+    mates_record = create(:attendance_record, user: mate, work_date:, status: :morning_half, leave_type:, clock_in: nil)
+    at(4) do
+      expect(clock_in).to be_success
+      proxied = create(:user, manager: approver)
+      expect(Clockings::ProxyClockIn.call(operator: approver, target_user: proxied, reason: "other")).to be_success
+      expect(proxied.attendance_records.sole).to be_working
+    end
+    expect(record).to be_working
+    expect(mates_record.reload).to have_attributes(status: "morning_half", clock_in: nil, note: nil)
+  end
+
+  it "代理出勤の履歴を保存できなければ、半休の記録の出勤時刻と備考も元に戻す" do
+    approve_leave
+    record.update!(note: "既存の備考")
+    allow(Clockings).to receive(:record_history).and_raise(ActiveRecord::RecordInvalid.new(AttendanceHistory.new))
+    at(4) do
+      result = Clockings::ProxyClockIn.call(operator: approver, target_user: user, reason: "other")
+      expect(result.error).to eq(:proxy_clock_failed)
+    end
+    expect(record.reload).to have_attributes(status: "morning_half", clock_in: nil, note: "既存の備考",
+                                             proxy_clock_reason: nil)
+  end
+
+  {
+    "本人の退勤" => ->(user, _) { Clockings::ClockOut.call(user:) },
+    "代理退勤" => ->(user, operator) { Clockings::ProxyClockOut.call(operator:, target_user: user, reason: "other") }
+  }.each do |label, clock_out_by|
+    describe "#{label}の途中で、ほかの処理が先に終わった" do
+      let!(:leave) { approve_leave }
+
+      before { at(4) { clock_in } }
+
+      it "先に入った退勤時刻を守る" do
+        winner = Time.utc(2026, 6, 1, 8)
+        allow_any_instance_of(AttendanceRecord).to receive(:with_lock).and_wrap_original do |original, &block|
+          AttendanceRecord.where(user_id: user.id, work_date:).update_all(clock_out: winner)
+          original.call(&block)
+        end
+        at(9) { expect(clock_out_by.call(user, approver).error).to eq(:not_working) }
+        expect(record).to have_attributes(status: "morning_half", clock_out: winner)
+      end
+
+      it "再計算の前に休暇が撤回されたら、撤回後の状態で計算する" do
+        interrupted = false
+        allow(Clockings::Recalculate).to receive(:call).and_wrap_original do |original, **args|
+          unless interrupted
+            interrupted = true
+            LeaveRequests::Withdraw.call(leave_request: leave, acting_user: approver)
+          end
+          original.call(**args)
+        end
+        at(9) { expect(clock_out_by.call(user, approver)).to be_success }
+        expect(interrupted).to be(true)
+        expect(record).to have_attributes(status: "clocked_out", is_late: true, late_minutes: 240, actual_work_hours: 4.0)
+      end
+    end
+  end
+
   # 行ロックの競合は 2 接続が要る（RAILS_GOTCHAS）
   describe "同時の打刻" do
     self.use_transactional_tests = false
 
     after { purge_append_only_and_truncate! }
 
-    it "先に確定した出勤時刻を、後の打刻が上書きしない" do
+    it "出勤は半休の記録のロックを取ってから読む（先に確定した出勤時刻を上書きしない）" do
       half = create(:attendance_record, user:, work_date:, status: :morning_half, leave_type:, clock_in: nil)
-      winner = Time.utc(2026, 6, 1, 3)
-      ready = Queue.new
-      result = nil
-      at(4) do
-        first = Thread.new do
-          ActiveRecord::Base.connection_pool.with_connection do
-            ActsAsTenant.with_tenant(org) do
-              AttendanceRecord.transaction do
-                AttendanceRecord.lock.find(half.id).update!(clock_in: winner)
-                ready << :ok
-                sleep 0.3 # 未確定のまま保持し、後の打刻をロック待ちに入らせる
-              end
-            end
-          end
-        rescue StandardError => e
-          ready << e
-        end
-        message = ready.pop
-        raise message if message.is_a?(Exception)
-
-        result = clock_in
-        first.join
+      hold_row_lock(AttendanceRecord, half.id, org:) do
+        ActiveRecord::Base.connection.execute("SET lock_timeout = '300ms'")
+        # ロックなしで読んでも UPDATE は待たされるため、待ったのが読み取りであることまで確かめる
+        at(4) { expect { clock_in }.to raise_error(ActiveRecord::LockWaitTimeout) { expect(_1.sql).to include("FOR UPDATE") } }
+      ensure
+        ActiveRecord::Base.connection.execute("SET lock_timeout = DEFAULT")
       end
-      expect(result.error).to eq(:already_clocked_in)
-      expect(half.reload.clock_in).to eq(winner)
+    end
+
+    # 当日の行が無いと確かめた直後に、別の接続で半休が承認されて行ができる
+    def approve_half_day_after_lookup
+      interrupted = false
+      allow(Clockings).to receive(:lock_record_for_clock_in).and_wrap_original do |original, *args|
+        original.call(*args).tap do
+          next if interrupted
+
+          interrupted = true
+          Thread.new do
+            ActiveRecord::Base.connection_pool.with_connection do
+              ActsAsTenant.with_tenant(org) { approve_leave }
+            end
+          end.join
+        end
+      end
+    end
+
+    it "半休の承認と同時でも、本人の出勤を半休の記録へ入れる" do
+      approve_half_day_after_lookup
+      at(4) { expect(clock_in).to have_attributes(success: true, error: nil) }
+      expect(record).to have_attributes(status: "morning_half", clock_in: Time.utc(2026, 6, 1, 4))
+    end
+
+    it "半休の承認と同時でも、代理の出勤を半休の記録へ入れ、履歴は 1 件だけ残す" do
+      approve_half_day_after_lookup
+      at(4) do
+        result = Clockings::ProxyClockIn.call(operator: approver, target_user: user, reason: "other")
+        expect(result).to have_attributes(success: true, error: nil)
+      end
+      expect(record).to have_attributes(status: "morning_half", clock_in: Time.utc(2026, 6, 1, 4))
+      expect(AttendanceHistory.proxy_clock.count).to eq(1)
     end
   end
 end
