@@ -94,6 +94,13 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 - **HOW**: アプリが意味を持たせたい例外（`RecordNotFound` → 404 等）は `rescue_from` で controller 層で描画する。テナント解決 404 の `reset_session` が実際に効いているのはこの構造のおかげ
 - verified: rack-session 2.1.2 / Rails 8.1.3 / 2026-06-11
 
+### 定義のない CSS クラスは黙って無視される — spec は通り、警告が目に留まらない
+
+- **WHAT**: 締めの警告に付けた `banner banner-alert` は、どこにも定義がなかった。文言は出るので request spec は通るが、枠も色もない普通の文章に見えていた（3-2 から PR #96 まで気づかなかった）。layout の `<main>` は横並び（`flex`）のため、囲みのない画面は見出し・警告・ボタンが横一列にもなる
+- **WHY**: Tailwind は知らないクラス名に何も出力せず、エラーにもしない。request spec は HTML の文字しか見ない
+- **HOW**: view は `<div class="mx-auto w-full max-w-… p-4">` で全体を囲み、警告は `rounded border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-800` を使う。画面を足すか変えたら、PC と狭い幅の両方をブラウザで見る
+- verified: 2026-12-29（PR #97・ブラウザで確認）
+
 ## acts_as_tenant
 
 ### バリデーション内のスコープ依存クエリは `without_tenant` 文脈で fail-open し得る
