@@ -183,6 +183,12 @@ RSpec.describe "締めた値と現在の勤怠の照合" do
       expect(summary("08")).to have_attributes(recalculation_needed_at: nil, status: "deferred")
     end
 
+    it "まだ提出していない 8 月に確定を送っても、印を付けない（値は提出のときに入る）" do
+      create(:monthly_attendance_summary, user:, year_month: "2026-08")
+      expect { finalize("08") }.to raise_error(AASM::InvalidTransition)
+      expect(summary("08")).not_to be_recalculation_needed
+    end
+
     it "8 月を直すと、9 月も照合する" do
       travel_to(Time.utc(2026, 10, 10))
       { "08-31" => 8, "09-01" => 8, "09-02" => 8, "09-03" => 8, "09-04" => 8 }.each { |d, h| work(d, h) } # 週 40h

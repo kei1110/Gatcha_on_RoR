@@ -275,6 +275,12 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 
 ## DB / マイグレーション
 
+### 開発 DB で migration を流すと、`db/schema.rb` の列の並びが大きく変わる（verified 2026-12-28）
+
+- **WHAT**: 列を 1 つ足しただけで、`db/schema.rb` に 80 行以上の並び替えの差分が出る。`db/queue_schema.rb` も書き換わる
+- **WHY**: いまの Rails は列を DB にある順で書き出す。コミット済みの schema.rb は列名順なので、migration を重ねて作った開発 DB から書き出すと順が変わる。CI は schema.rb から DB を作って比べるため、並びが違っても通る
+- **HOW**: `git checkout -- db/schema.rb db/queue_schema.rb` のあと、`RAILS_ENV=test bin/rails db:test:purge && RAILS_ENV=test bin/rails db:schema:load && RAILS_ENV=test bin/rails db:migrate`。足した列だけの差分になる（purge を省くと、migration が適用済みとみなされて列が入らない）。最後に `git checkout -- db/queue_schema.rb`
+
 ### Rails 8 の exclusion constraint WHERE 句 schema dump バグ（裸カラム述語のみ発火）
 
 - **WHAT**: `add_exclusion_constraint` で `where: "active"` 等の**裸のカラム参照**を使うと、`db:schema:dump` が `where: "ctiv"` という壊れた値を出力する。`db:schema:load` で `PG::UndefinedColumn: column "ctiv" does not exist` エラーになりラウンドトリップが失敗する。
