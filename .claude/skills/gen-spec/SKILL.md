@@ -173,6 +173,8 @@ end
 2. **セッション復元（cookie からの deserialize）を検証するときは 2 リクエスト目で踏む** — `sign_in`/`login_as` は user を直 set するため 1 リクエスト目では `serialize_from_session` が走らない（見本: spec/requests/authentication_spec.rb の回帰 spec）
 3. **mailer spec は別テナント文脈の鏡像を必須にする** — `ActsAsTenant.with_tenant(org_B)` 下で org_A 宛てメールを生成し、URL が org_A のサブドメインであること（`current_tenant` からホストを組む誤実装の検出）
 4. **メール本文は `body.decoded`・件数は change matcher** — `deliveries.last` 直読みと `body.encoded` + QP gsub は禁止（system spec は support の deliveries.clear 前提）
+5. **取り違えたら落ちるよう、値が必ず異なる例を 1 つ入れる** — 日付・勤務パターン・設定・ユーザーを引数に取る処理は、候補ごとに結果が違うデータを置く。例: 勤務日が前日になる出勤で、前日と当日の勤務パターンが同じだと、当日のパターンを読む誤りでも緑になる（PR #92 で 3 か所。前日で終わる割当を置いて検出した）。書いたあと、その引数を別の候補に差し替えて spec が落ちることを確かめ、元に戻す
+6. **応答の本文全体から数字や短い文字列を探さない** — CSRF トークンなど毎回変わる文字列に偶然当たり、`not_to include("999")` は時々落ち、`to include("1")` はいつも通る。`Nokogiri::HTML(response.body).at_css(...)` で対象の要素に絞る（見本: spec/requests/leave_requests_spec.rb の `estimate_text`）
 
 ## 手順
 

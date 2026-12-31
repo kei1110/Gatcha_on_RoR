@@ -6,9 +6,20 @@ module Clockings
   # 例外は投げ得る — rescue は呼び出し側の責務（ClockOut は打刻保全 + Rails.error.report・R4）。
   # 未割当（pattern nil）は何もしない: 全列 NULL = 未計算の意味論（brainstorm 決定 3）。
   # 計算済みレコードのパターンが外れた場合も残置（クリアしない — 2-2 の再計算設計で再訪）。
-  # 前提: clock_out 設定済み（working には呼ばない — 2-2 で入口合流する際に明示ガードを追加）
+  # 計算と更新は行ロックの中で、読み直した行から行う。退勤の commit と再計算の間に休暇や打刻変更の撤回が
+  # 入ると、手元の古い status・時刻で計算した値が残るため。退勤が未入力なら何もしない。
+  # 前提: 未保存の変更がない記録を渡すこと（with_lock は変更の残る記録を拒む）
   class Recalculate
+    COLUMNS = %i[actual_work_hours legal_overtime_hours scheduled_overtime_hours deep_night_hours
+                 is_late late_minutes is_early_leave early_leave_minutes].freeze
+
     def self.call(record:) = new(record).call
+
+    # 8 列を一括 NULL（未計算）へ戻す。退勤が未入力に戻った記録に計算値が残ると、
+    # calculated スコープを通って集計に入る
+    def self.clear(record:)
+      ActsAsTenant.with_tenant(record.organization) { record.update!(COLUMNS.index_with(nil)) }
+    end
 
     def initialize(record)
       @record = record
@@ -16,41 +27,40 @@ module Clockings
 
     def call
       ActsAsTenant.with_tenant(@record.organization) do
-        pattern = @record.work_pattern
-        next @record if pattern.nil?
-
-        zone = ActiveSupport::TimeZone[@record.organization.time_zone]
-        window = ScheduledWindow.for(pattern:, work_date: @record.work_date, zone:)
-        clock_in = @record.clock_in.in_time_zone(zone)   # §5 入力契約: 組織 TZ 変換済みを渡す
-        clock_out = @record.clock_out.in_time_zone(zone)
-        day_part =
-          case @record.status
-          when "morning_half" then :morning_half
-          when "afternoon_half" then :afternoon_half
-          else :full   # working / clocked_out / on_leave
-          end
-
-        actual = WorkTimeCalculator.call(clock_in:, clock_out:, window:, day_part:)
-        overtime = OvertimeCalculator.call(actual_work_minutes: actual, clock_out:, window:)
-        # break は day_part 解決済みの値を渡す — 実際に控除した休憩と按分母体を一致させる
-        deep_night = DeepNightCalculator.call(
-          clock_in:, clock_out:, break_minutes: window.break_minutes_for(day_part),
-          work_date: @record.work_date, zone:)
-        late_early = LateEarlyCalculator.call(
-          clock_in:, clock_out:, window:, flextime: pattern.flextime?, day_part:)
-
-        @record.update!(
-          actual_work_hours: MinuteConversion.to_hours(actual),
-          legal_overtime_hours: MinuteConversion.to_hours(overtime.legal_overtime_minutes),
-          scheduled_overtime_hours: MinuteConversion.to_hours(overtime.scheduled_overtime_minutes),
-          deep_night_hours: MinuteConversion.to_hours(deep_night),
-          is_late: late_early.is_late,
-          late_minutes: late_early.late_minutes,
-          is_early_leave: late_early.is_early_leave,
-          early_leave_minutes: late_early.early_leave_minutes
-        )
+        @record.with_lock { recalculate if @record.clock_out.present? && @record.work_pattern.present? }
         @record
       end
+    end
+
+    private
+
+    def recalculate
+      pattern = @record.work_pattern
+      zone = ActiveSupport::TimeZone[@record.organization.time_zone]
+      window = ScheduledWindow.for(pattern:, work_date: @record.work_date, zone:)
+      clock_in = @record.clock_in.in_time_zone(zone)   # §5 入力契約: 組織 TZ 変換済みを渡す
+      clock_out = @record.clock_out.in_time_zone(zone)
+      day_part = @record.day_part
+
+      actual = WorkTimeCalculator.call(clock_in:, clock_out:, window:, day_part:)
+      overtime = OvertimeCalculator.call(actual_work_minutes: actual, clock_out:, window:)
+      # break は day_part 解決済みの値を渡す — 実際に控除した休憩と按分母体を一致させる
+      deep_night = DeepNightCalculator.call(
+        clock_in:, clock_out:, break_minutes: window.break_minutes_for(day_part),
+        work_date: @record.work_date, zone:)
+      late_early = LateEarlyCalculator.call(
+        clock_in:, clock_out:, window:, flextime: pattern.flextime?, day_part:)
+
+      @record.update!(
+        actual_work_hours: MinuteConversion.to_hours(actual),
+        legal_overtime_hours: MinuteConversion.to_hours(overtime.legal_overtime_minutes),
+        scheduled_overtime_hours: MinuteConversion.to_hours(overtime.scheduled_overtime_minutes),
+        deep_night_hours: MinuteConversion.to_hours(deep_night),
+        is_late: late_early.is_late,
+        late_minutes: late_early.late_minutes,
+        is_early_leave: late_early.is_early_leave,
+        early_leave_minutes: late_early.early_leave_minutes
+      )
     end
   end
 end

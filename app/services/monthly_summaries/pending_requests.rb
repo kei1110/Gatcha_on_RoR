@@ -20,6 +20,11 @@ module MonthlySummaries
 
     def not_started = @not_started ||= in_flight_records.reject { |r| acted?(r) }
 
+    # この記録の打刻変更が手続き中か
+    def clock_change_for?(record)
+      in_flight_records.any? { _1.is_a?(ClockChangeRequest) && _1.attendance_record_id == record.id }
+    end
+
     private
 
     def range = @period.range

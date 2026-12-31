@@ -1,0 +1,57 @@
+<div class="mx-auto w-full max-w-4xl p-4">
+  <h1 class="text-2xl font-bold"><%= @year_month %> の月次サマリ CSV</h1>
+  <% if @deferred.any? %>
+    <div id="deferred-summaries" class="mt-4 rounded border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-800">
+      次の社員は、差戻し中で再提出を待っています。このまま出力すると、差し戻す前の値が CSV に入ります:
+      <ul class="mt-1 list-disc space-y-1 pl-5">
+        <% @deferred.each do |s| %>
+          <li><%= link_to "#{s.user.employee_code} #{s.user.name}", monthly_attendance_summary_path(s), class: "underline" %></li>
+        <% end %>
+      </ul>
+    </div>
+  <% end %>
+  <% if @outdated.any? %>
+    <div id="outdated-summaries" class="mt-4 rounded border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-800">
+      次の社員は、照合したときに総残業が記録と一致しませんでした。このまま出力すると、締めたときの値が CSV に入ります:
+      <ul class="mt-1 list-disc space-y-1 pl-5">
+        <% @outdated.each do |s| %>
+          <li><%= link_to "#{s.user.employee_code} #{s.user.name}", monthly_attendance_summary_path(s), class: "underline" %></li>
+        <% end %>
+      </ul>
+    </div>
+  <% end %>
+  <% if @unsettled.any? %>
+    <div id="unsettled-summaries" class="mt-4 rounded border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-800">
+      次の社員は、前の期がまだ提出されていません。期をまたぐ週の勤怠が直されると、総残業が変わることがあります:
+      <ul class="mt-1 list-disc space-y-1 pl-5">
+        <% @unsettled.each do |s| %>
+          <li><%= link_to "#{s.user.employee_code} #{s.user.name}", monthly_attendance_summary_path(s), class: "underline" %></li>
+        <% end %>
+      </ul>
+    </div>
+  <% end %>
+  <% if @uncounted.any? %>
+    <div id="uncounted-summaries" class="mt-4 rounded border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-800">
+      次の社員には、出勤したのに集計に入っていない日があります。このまま出力すると、その日の労働時間は CSV に入りません（差戻し中の社員は、差し戻す前の値のまま出ます）。理由と直し方は、それぞれの締めの詳細に出ます:
+      <ul class="mt-1 list-disc space-y-1 pl-5">
+        <% @uncounted.each do |s| %>
+          <li><%= link_to "#{s.user.employee_code} #{s.user.name}", monthly_attendance_summary_path(s), class: "underline" %>（<%= @uncounted_dates[s.id].join("、") %>）</li>
+        <% end %>
+      </ul>
+    </div>
+  <% end %>
+  <% if @previous_gapped.any? %>
+    <div id="previous-gap-summaries" class="mt-4 rounded border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-800">
+      次の社員は、前の期の末尾に、出勤したのに集計に入っていない日があります。期をまたぐ週の時間外が足りず、CSV の総残業（60 時間を超える分を含む）が少ない可能性があります（締めたときにその日が入っていれば、すでに含まれています）。理由と直し方は、それぞれの締めの詳細に出ます:
+      <ul class="mt-1 list-disc space-y-1 pl-5">
+        <% @previous_gapped.each do |s| %>
+          <li><%= link_to "#{s.user.employee_code} #{s.user.name}", monthly_attendance_summary_path(s), class: "underline" %>（<%= @previous_gap_dates[s.id].join("、") %>）</li>
+        <% end %>
+      </ul>
+    </div>
+  <% end %>
+  <div class="mt-6 flex flex-wrap items-center gap-4">
+    <%= link_to "このまま CSV をダウンロード", summary_csv_monthly_attendance_summaries_path(year_month: @year_month, confirmed: @confirmation), data: { turbo: false }, class: "rounded border border-gray-300 px-4 py-2 text-gray-700 hover:bg-gray-100" %>
+    <%= link_to "月次締めへ戻る", monthly_attendance_summaries_path, class: "text-blue-600 hover:underline" %>
+  </div>
+</div>

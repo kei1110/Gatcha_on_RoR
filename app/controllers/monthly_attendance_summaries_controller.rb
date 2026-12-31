@@ -6,13 +6,25 @@ class MonthlyAttendanceSummariesController < ApplicationController
 
   def index
     authorize MonthlyAttendanceSummary
-    @summaries = policy_scope(MonthlyAttendanceSummary).order(year_month: :desc)
+    @summaries = policy_scope(MonthlyAttendanceSummary).includes(:user, organization: :organization_setting).order(year_month: :desc, user_id: :asc)
+    @unsettled_ids = unsettled(@summaries, previous_rows: @summaries).to_set(&:id)
+    closed = @summaries.select(&:closed?)
+    @uncounted_dates = uncounted_dates(closed)
+    @previous_gaps = MonthlySummaries::PreviousPeriodGaps.call(summaries: closed)
   end
 
   def show
     authorize @summary
     @period = AttendancePeriod.new(organization: current_tenant, year_month: @summary.year_month)
     @pending = MonthlySummaries::PendingRequests.new(user: @summary.user, period: @period)
+    @current_overtime_hours = @summary.current_overtime_hours if @summary.closed? && @summary.recalculation_needed?
+    @outdated = @current_overtime_hours.present? && @current_overtime_hours != @summary.total_overtime_hours
+    @previous = policy_scope(MonthlyAttendanceSummary).find_by(user_id: @summary.user_id, year_month: @period.prev.label)
+    @uncounted = @summary.user.attendance_records.uncounted.where(work_date: @period.range).order(:work_date).to_a
+    @previous_gaps = previous_gaps(@summary)
+    @open_record = MonthlySummaries::Submit.open_record(user: @summary.user, period: @period)
+    # 差戻し中は、提出できない上長にも見せる。まだ退勤を打てる日は、提出する人には下の案内で別に示す
+    @uncounted -= [ @open_record ] if @summary.deferred? && policy(@summary).submit?
   end
 
   def submit
@@ -20,6 +32,15 @@ class MonthlyAttendanceSummariesController < ApplicationController
     period = AttendancePeriod.new(organization: current_tenant, year_month: @summary.year_month)
     MonthlySummaries::Submit.call(user: @summary.user, period:)
     redirect_to monthly_attendance_summary_path(@summary), status: :see_other, notice: "締めを提出しました"
+  rescue MonthlySummaries::Submit::PeriodNotEndedError
+    redirect_to monthly_attendance_summary_path(@summary), status: :see_other,
+                alert: "締め期間が終わっていません。#{period.submittable_from} から提出できます"
+  rescue MonthlySummaries::Submit::ShiftNotEndedError
+    redirect_to monthly_attendance_summary_path(@summary), status: :see_other,
+                alert: "締め期間の最終日の勤務時間が終わっていません。終業時刻を過ぎてから提出してください"
+  rescue MonthlySummaries::Submit::ClockOutPendingError
+    redirect_to monthly_attendance_summary_path(@summary), status: :see_other,
+                alert: "退勤が記録されていない日があるため、まだ提出できません"
   rescue Approvals::ConflictError
     redirect_to monthly_attendance_summary_path(@summary), status: :see_other,
                 alert: "承認手続き中の申請があります。完了またはキャンセル後に提出してください"
@@ -31,6 +52,11 @@ class MonthlyAttendanceSummariesController < ApplicationController
     authorize @summary, :finalize?
     MonthlySummaries::Finalize.call(summary: @summary)
     redirect_to monthly_attendance_summary_path(@summary), status: :see_other, notice: "締めを確定しました"
+  rescue MonthlySummaries::Finalize::OutdatedError
+    # 前の期に漏れがあるときに差し戻して再提出すると、正しい時間外まで消える
+    guidance = previous_gaps(@summary).any? ? "前の期に集計に入っていない日があるため、差し戻す前に、下の案内を確かめてください" : "差し戻して、再提出を受けてから確定してください"
+    redirect_to monthly_attendance_summary_path(@summary), status: :see_other,
+                alert: "総残業が現在の記録と一致しないため、確定できません。#{guidance}"
   rescue AASM::InvalidTransition
     redirect_to monthly_attendance_summary_path(@summary), status: :see_other, alert: "この締めは確定できません"
   end
@@ -60,8 +86,14 @@ class MonthlyAttendanceSummariesController < ApplicationController
   def summary_csv
     authorize MonthlyAttendanceSummary, :summary_csv?
     period = AttendancePeriod.new(organization: current_tenant, year_month: params[:year_month])
-    summaries = policy_scope(MonthlyAttendanceSummary)
-                  .where(year_month: period.label).includes(:user).order(:user_id).to_a
+    # 前の期を先に読む。間に前の期が再提出されても、「前の期が未提出」か「印あり」のどちらかで見つかる
+    previous_rows = policy_scope(MonthlyAttendanceSummary).where(year_month: period.prev.label).to_a
+    # 集計中の行は値が未計算（0）ゆえ給与用 CSV に出さない（日次バッチが全員分を作る・§13.4）
+    summaries = policy_scope(MonthlyAttendanceSummary).where.not(status: :aggregating)
+                  .where(year_month: period.label).includes(:user, organization: :organization_setting).order(:user_id).to_a
+    @year_month = period.label
+    return render(:summary_csv_confirmation) unless csv_confirmed?(summaries, previous_rows)
+
     stream_csv(MonthlySummaries::Csv::SummaryExporter.call(summaries:),
                "monthly_summary_#{period.label}.csv")
   rescue ArgumentError
@@ -77,6 +109,45 @@ class MonthlyAttendanceSummariesController < ApplicationController
   end
 
   private
+
+  # 古い値のまま給与計算へ渡さないよう、該当者がいれば氏名を示して確認を挟む（列は変えない・SPEC §6.4）。
+  # 確認した顔ぶれが出力までに変わったら、もう一度確認する
+  def csv_confirmed?(summaries, previous_rows)
+    @deferred, closed = summaries.partition(&:deferred?)
+    @outdated, rest = closed.partition(&:recalculation_needed?)
+    @unsettled = unsettled(rest, previous_rows:)
+    # ほかの枠と重なっても示す（別の理由で、直し方も違う）
+    @uncounted_dates = uncounted_dates(summaries)
+    @uncounted = summaries.select { @uncounted_dates.key?(_1.id) }
+    @previous_gap_dates = MonthlySummaries::PreviousPeriodGaps.call(summaries:).transform_values { |records| records.map(&:work_date) }
+    @previous_gapped = summaries.select { @previous_gap_dates.key?(_1.id) }
+    flagged = [ @deferred, @outdated, @unsettled ].map { |rows| rows.map(&:id) } + [ @uncounted_dates.to_a, @previous_gap_dates.to_a ]
+    @confirmation = Digest::SHA256.hexdigest(flagged.to_json)
+    flagged.all?(&:empty?) || params[:confirmed] == @confirmation
+  end
+
+  def previous_gaps(summary) = MonthlySummaries::PreviousPeriodGaps.call(summaries: [ summary ]).fetch(summary.id, [])
+
+  # 前の期が締まっていないため、値が変わり得る行
+  def unsettled(summaries, previous_rows:)
+    previous = previous_rows.index_by { [ _1.user_id, _1.year_month ] }
+    summaries.select { _1.may_change_by?(previous[[ _1.user_id, _1.period.prev.label ]]) }
+  end
+
+  # 出勤したのに集計に入っていない日（AttendanceRecord.uncounted）。{ 締めの id => [日付] }・該当のない締めは含まない。
+  # summaries は policy_scope で絞った行を渡すこと。問い合わせは人数によらず 1 回
+  def uncounted_dates(summaries)
+    return {} if summaries.empty?
+
+    ranges = summaries.map(&:year_month).uniq.index_with { AttendancePeriod.new(organization: current_tenant, year_month: _1).range }
+    dates = AttendanceRecord.uncounted.where(user_id: summaries.map(&:user_id).uniq)
+                            .where(work_date: ranges.values.map(&:first).min..ranges.values.map(&:last).max)
+                            .order(:work_date).pluck(:user_id, :work_date).group_by(&:first)
+    summaries.each_with_object({}) do |summary, result|
+      found = dates.fetch(summary.user_id, []).map(&:last).select { ranges[summary.year_month].cover?(_1) }
+      result[summary.id] = found if found.any?
+    end
+  end
 
   # 行は呼び出し側で .to_a 事前確定済（テナント文脈下）ゆえ body は文字列整形のみ＝DB 非依存・テナント安全（D7）
   def stream_csv(enumerator, filename)

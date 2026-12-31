@@ -1,29 +1,29 @@
-<h2>パスワードの設定</h2>
+<div class="mx-auto w-full max-w-md p-4">
+  <h1 class="text-2xl font-bold">パスワードの設定</h1>
 
-<%= form_for(resource, as: resource_name, url: password_path(resource_name), html: { method: :put }) do |f| %>
-  <%= render "devise/shared/error_messages", resource: resource %>
-  <%= f.hidden_field :reset_password_token %>
+  <%= form_for(resource, as: resource_name, url: password_path(resource_name), html: { method: :put, class: "mt-6 space-y-4" }) do |f| %>
+    <%= render "devise/shared/error_messages", resource: resource %>
+    <%= f.hidden_field :reset_password_token %>
 
-  <div class="field">
-    <p><%= f.label :password, "新しいパスワード" %></p>
-    <% if @minimum_password_length %>
-      <p><em>(<%= @minimum_password_length %> 文字以上)</em></p>
-    <% end %>
-    <p><%= f.password_field :password, autofocus: true, autocomplete: "new-password" %></p>
-  </div>
+    <div>
+      <%= f.label :password, "新しいパスワード", class: "text-sm text-gray-700" %>
+      <% if @minimum_password_length %>
+        <span class="text-sm text-gray-500">（<%= @minimum_password_length %> 文字以上）</span>
+      <% end %>
+      <%= f.password_field :password, autofocus: true, autocomplete: "new-password", class: "mt-1 w-full rounded border border-gray-300 px-3 py-2" %>
+    </div>
 
-  <div class="field">
-    <p><%= f.label :password_confirmation, "新しいパスワード（確認）" %></p>
-    <p><%= f.password_field :password_confirmation, autocomplete: "new-password" %></p>
-  </div>
+    <div>
+      <%= f.label :password_confirmation, "新しいパスワード（確認）", class: "text-sm text-gray-700" %>
+      <%= f.password_field :password_confirmation, autocomplete: "new-password", class: "mt-1 w-full rounded border border-gray-300 px-3 py-2" %>
+    </div>
 
-  <div class="actions">
-    <%= f.submit "パスワードを設定する" %>
-  </div>
-<% end %>
+    <%= f.submit "パスワードを設定する", class: "w-full rounded bg-blue-600 px-4 py-2 text-white" %>
+  <% end %>
 
-<%# shared/_links は controller_name == 'passwords' で recoverable リンクを出さないため、
-    期限切れエラー再描画時の自己再設定導線をここで明示する（招待メール文面と同一文言） %>
-<p class="mt-4 text-sm"><%= link_to "パスワードを忘れた方はこちら", new_password_path(resource_name) %></p>
+  <%# shared/_links は controller_name == 'passwords' で recoverable リンクを出さないため、
+      期限切れエラー再描画時の自己再設定導線をここで明示する（招待メール文面と同一文言） %>
+  <p class="mt-6 text-sm"><%= link_to "パスワードを忘れた方はこちら", new_password_path(resource_name), class: "text-blue-600 hover:underline" %></p>
 
-<%= render "devise/shared/links" %>
+  <%= render "devise/shared/links" %>
+</div>

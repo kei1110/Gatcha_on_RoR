@@ -19,6 +19,12 @@ class AttendanceRecord < ApplicationRecord
   # 全休/半休 AR は打刻が無い（休暇承認の副作用が作成・2-2b）。working/clocked_out は従来必須。
   LEAVE_STATUSES = %w[morning_half afternoon_half on_leave].freeze
 
+  # 半休。残り半日を働くため、休暇の status を保ったまま打刻の時刻を持つ（§13.1）
+  HALF_DAY_STATUSES = %w[morning_half afternoon_half].freeze
+
+  # 出勤打刻があり退勤が未入力なら「勤務中」とみなす status。status だけでは決まらない（半休は打刻の前後で変わらない）
+  WORKING_STATUSES = (%w[working] + HALF_DAY_STATUSES).freeze
+
   # 「打刻なし」状態群 = 休暇 + 欠勤（4-2）。clock_in presence 検証のスキップ対象。
   # leave_type は休暇のみ（absent は leave_type なし）ゆえ LEAVE_STATUSES と別概念。
   NO_CLOCK_STATUSES = (LEAVE_STATUSES + %w[absent]).freeze
@@ -35,16 +41,36 @@ class AttendanceRecord < ApplicationRecord
        validate: { allow_nil: true }
 
   # 退勤対象・出勤ガード・ホーム表示の単一述語源（1-1 設計 §1 — 二度書き禁止）。
-  # window = 夜勤の日付跨ぎ退勤を前日レコードに合流させる探索範囲（SPEC §4.8 出勤日統一）。
+  # window = 夜勤の日付跨ぎ退勤を前日レコードに合流させる探索範囲（SPEC §4.8 勤務日の統一）。
   # 端なし Range も可（State の stale 探索が使う）。window は Date の Range を渡すこと
   # （Time を渡すと自身のゾーンの日付に縮約され 1 日ズレ得る）
-  scope :working_within, ->(window) { where(status: :working, work_date: window) }
+  scope :working_within, ->(window) {
+    where(status: WORKING_STATUSES, work_date: window, clock_out: nil).where.not(clock_in: nil)
+  }
+
+  # いま退勤できる勤務中の記録。より後の日に出勤の打刻がある記録は退勤忘れなので外す — 打刻変更の撤回などで
+  # 前日が working へ戻ったとき、退勤の二度押しで前日に当日の時刻が入るのを防ぐ。直すのは打刻変更申請（§6.8）。
+  # 休暇だけの日（clock_in なし）は数えない（翌日が休暇でも夜勤明けの退勤はできる）
+  scope :awaiting_clock_out, ->(window) {
+    working_within(window).where(<<~SQL.squish)
+      NOT EXISTS (SELECT 1 FROM attendance_records later
+                  WHERE later.organization_id = attendance_records.organization_id
+                    AND later.user_id = attendance_records.user_id
+                    AND later.work_date > attendance_records.work_date
+                    AND later.clock_in IS NOT NULL)
+    SQL
+  }
 
   # 計算 8 列（SPEC §4.8・1-2 設計 §1）。書き込みは Clockings::Recalculate 限定 —
   # NULL = 未計算（Recalculate が一括書き込みするため 8 列は一括 NULL / 一括非 NULL が不変条件）。
   # 未計算の除外は必ずこのスコープ経由。is_late 等の boolean を直接 where しないこと —
   # `where(is_late: false)` は SQL 3 値論理で NULL（未計算）行を黙って落とす（1-2 設計 R9）
   scope :calculated, -> { where.not(actual_work_hours: nil) }
+
+  # 出勤したのに、労働時間が計算されていない記録。月次の集計に入らない（退勤が未入力・勤務パターンが未割当・計算の失敗）
+  scope :uncounted, -> {
+    where(status: WORKING_STATUSES + %w[clocked_out], actual_work_hours: nil).where.not(clock_in: nil)
+  }
 
   validates :work_date, presence: true
   validates :clock_in, presence: true, unless: :clockless_status?
@@ -57,6 +83,31 @@ class AttendanceRecord < ApplicationRecord
   validate :leave_type_only_on_leave_status
   validate :absence_reason_only_on_absent
   validate :user_must_belong_to_same_organization
+
+  # 勤務中か（working_within と同じ条件。行ロック後の再確認に使う）
+  def on_duty? = WORKING_STATUSES.include?(status) && clock_in.present? && clock_out.nil?
+
+  # 半休の承認で先に作られた、まだ出勤していない記録か。出勤打刻はこの行へ時刻を埋める
+  def awaiting_clock_in? = HALF_DAY_STATUSES.include?(status) && clock_in.nil?
+
+  # 集計に入らない理由（uncounted の記録に使う）
+  def uncounted_reason
+    return :clock_out_missing if clock_out.nil?
+
+    work_pattern_id.nil? ? :pattern_unassigned : :not_calculated
+  end
+
+  # 集計に入らない日を、画面の手続き（打刻変更・差戻しと再提出）で直せるか。
+  # 勤務パターンが未割当の日は、退勤時刻を入れても計算されない。退職した社員の退勤時刻は、入れる手段がない
+  def uncounted_fixable?
+    work_pattern_id.present? && (clock_out.present? || user.active?)
+  end
+
+  # 退勤したときの status。半休は維持する（休暇の事実と半休の計算を失わない）
+  def status_after_clock_out = working? ? "clocked_out" : status
+
+  # 計算に渡す勤務の区分（ScheduledWindow・各 Calculator と同じ名前）
+  def day_part = HALF_DAY_STATUSES.include?(status) ? status.to_sym : :full
 
   private
 

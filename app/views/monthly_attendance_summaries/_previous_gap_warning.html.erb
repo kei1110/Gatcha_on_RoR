@@ -1,0 +1,12 @@
+<div id="previous-gap-warning" class="mt-4 rounded border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-800">
+  前の期<% if previous %>（<%= link_to previous.year_month, monthly_attendance_summary_path(previous), class: "underline" %>）<% end %>の以下の日の勤務が、集計に入っていません。
+  期をまたぐ週の時間外は土曜日のある期に付くため、<%= summary.closed? ? "この期の総残業が少ない可能性があります（締めたときにその日が入っていれば、すでに含まれています）" : "このまま提出すると、この期の総残業が少なくなる可能性があります" %>:
+  <ul class="mt-1 list-disc space-y-1 pl-5">
+    <% records.each do |r| %>
+      <li><%= r.work_date %>: <%= uncounted_note(r, previous) %></li>
+    <% end %>
+  </ul>
+  <% previous_gap_guidance(records, summary, previous).each do |text| %>
+    <p class="mt-2"><%= text %></p>
+  <% end %>
+</div>

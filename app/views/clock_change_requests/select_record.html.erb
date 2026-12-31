@@ -1,0 +1,16 @@
+<%# app/views/clock_change_requests/select_record.html.erb %>
+<h1 class="text-xl font-bold mb-4">打刻変更を申請する日を選ぶ</h1>
+<% tz = current_user.organization.time_zone %>
+<% if @attendance_records.empty? %>
+  <p class="text-gray-500">変更できる打刻の記録はありません。</p>
+<% else %>
+  <ul>
+    <% @attendance_records.each do |record| %>
+      <li class="border rounded p-3 mb-2 text-sm">
+        <%= link_to new_clock_change_request_path(attendance_record_id: record.id), class: "text-blue-600 underline" do %><%= record.work_date %><% end %>
+        出勤 <%= t_clock_time(record.clock_in, record, tz) %>
+        ／ 退勤 <%= t_clock_time(record.clock_out, record, tz) || "未入力" %>
+      </li>
+    <% end %>
+  </ul>
+<% end %>

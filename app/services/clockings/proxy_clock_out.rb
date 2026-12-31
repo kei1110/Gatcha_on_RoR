@@ -24,7 +24,7 @@ module Clockings
 
         today = @organization.today
         record = @target_user.attendance_records
-                             .working_within(Clockings.window(today)).order(work_date: :desc).first
+                             .awaiting_clock_out(Clockings.window(today)).order(work_date: :desc).first
         next failure(:not_working) if record.nil?
 
         fragment = Clockings.proxy_note_fragment(
@@ -33,11 +33,11 @@ module Clockings
         result =
           begin
             record.with_lock do
-              next failure(:not_working) unless record.working?
+              next failure(:not_working) unless Clockings.still_awaiting_clock_out?(record, today)
 
               previous = record.dup   # 変更前スナップショット（before-values）
               record.update!(
-                clock_out: Time.current.change(usec: 0), status: :clocked_out,
+                clock_out: Time.current.change(usec: 0), status: record.status_after_clock_out,
                 proxy_clock_reason: @reason, note: Clockings.append_note(record.note, fragment)
               )
               Clockings.record_history(

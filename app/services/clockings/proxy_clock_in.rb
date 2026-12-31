@@ -23,30 +23,35 @@ module Clockings
         next failure(:cross_tenant) unless @target_user.organization_id == @operator.organization_id
 
         today = @organization.today
-        next failure(:already_clocked_in) if @target_user.attendance_records.exists?(work_date: today)
-        next failure(:still_working) if @target_user.attendance_records
-                                                    .working_within(Clockings.window(today)).exists?
-
+        # 日付の判定と打刻の時刻に同じ値を使う（ロックを待つ間に終業や 0 時を過ぎても食い違わない）。
+        # サブ秒は切り詰める（1-2 設計 R2 — ClockOut と対）
+        now = Time.current.change(usec: 0)
+        work_date = WorkDate.for(@target_user, now:)
         fragment = Clockings.proxy_note_fragment(
           operator: @operator, organization: @organization, kind: "出勤", reason: @reason)
-        record = nil
-        ActiveRecord::Base.transaction do
-          record = @target_user.attendance_records.create!(
-            work_date: today,
-            clock_in: Time.current.change(usec: 0),
-            work_pattern_id: Clockings.snapshot_pattern_id(@target_user, today),
-            status: :working,
-            proxy_clock_reason: @reason,
-            note: fragment,
-            is_holiday_work: @target_user.holiday_work_reserved_on?(today)   # target を見る（2-4 D1）
-          )
-          Clockings.record_history(
-            event_type: :proxy_clock, organization: @organization,
-            user: @target_user, actor: @operator, source: record, note: fragment,
-            previous: nil, current: record
-          )
+        Clockings.retry_once_on_conflict do
+          ActiveRecord::Base.transaction do
+            open_record = Clockings.lock_open_record(@target_user, today)
+            record = Clockings.lock_record_for_clock_in(@target_user, work_date)
+            next failure(:already_clocked_in) if record.nil?
+            next failure(:still_working) if Clockings.blocks_clock_in?(open_record)
+
+            previous = record.dup if record.persisted? # 半休の承認で先に作られた行（before-values）
+            record.update!(
+              clock_in: now,
+              work_pattern_id: Clockings.snapshot_pattern_id(@target_user, work_date),
+              proxy_clock_reason: @reason,
+              note: Clockings.append_note(record.note, fragment),
+              is_holiday_work: @target_user.holiday_work_reserved_on?(work_date)   # target を見る（2-4 D1）
+            )
+            Clockings.record_history(
+              event_type: :proxy_clock, organization: @organization,
+              user: @target_user, actor: @operator, source: record, note: fragment,
+              previous:, current: record
+            )
+            Result.new(success: true, record:, error: nil)
+          end
         end
-        Result.new(success: true, record:, error: nil)
       end
     rescue ActiveRecord::RecordNotUnique
       failure(:already_clocked_in)

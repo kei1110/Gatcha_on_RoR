@@ -19,9 +19,13 @@ class ClockChangeRequest < ApplicationRecord
   # new_entry は Phase 4-2 で解除予定。現時点では受け付けない（設計 §0 D1・§1.1「Create が弾く」）
   validates :change_type, exclusion: { in: %w[new_entry], message: "は現在この種別の申請を受け付けていません" }
   validate :new_times_present_for_change_type
-  validate :resulting_times_consistent
-  validate :target_record_not_on_leave
-  validate :target_record_clocked_out
+  # 対象記録の状態は申請時だけ確かめる: 申請後に記録側が変わると、毎回の検証では却下も取消もできなくなり、
+  # 承認待ちのまま締めの提出を止め続ける。承認・撤回承認の時点の食い違いは service の check_conflict! が止める
+  validate :resulting_times_consistent, on: :create
+  # 撤回の申請時にも確かめる: 全休が残る限り承認できず、1 回きりの撤回の機会だけを使い切ってしまう
+  validate :target_record_not_on_leave, if: -> { new_record? || (approval_status_changed? && withdrawal_requested?) }
+  validate :target_record_clocked_in, on: :create
+  validate :missing_clock_out_supplied, on: :create
   validate :requester_owns_target_record
   validate :requester_must_belong_to_same_organization
   validate :attendance_record_must_belong_to_same_organization
@@ -57,7 +61,7 @@ class ClockChangeRequest < ApplicationRecord
   end
 
   # 片側・両側いずれの変更型でも、変更後の最終 clock_in/out が矛盾しないことを保証する。
-  # 変更しない側は attendance_record の現値を使用（target_record_clocked_out で clock_out 存在保証済み）。
+  # 変更しない側は attendance_record の現値を使用。退勤が未入力の記録は missing_clock_out_supplied が見る。
   def resulting_times_consistent
     return if attendance_record.nil?
 
@@ -72,15 +76,32 @@ class ClockChangeRequest < ApplicationRecord
   def target_record_not_on_leave
     return unless attendance_record&.on_leave?
 
-    errors.add(:attendance_record, "は全休日のため打刻変更できません")
+    if withdrawal_requested?
+      errors.add(:base, "全休日のため撤回を申請できません。先に休暇を撤回してください")
+    else
+      errors.add(:attendance_record, "は全休日のため打刻変更できません")
+    end
   end
 
-  def target_record_clocked_out
+  # 打刻のない記録（欠勤・半休のみ）への追加は new_entry の領分（未実装 #48）
+  def target_record_clocked_in
     return if attendance_record.nil?
     return if attendance_record.on_leave?   # not_on_leave 検証に一本化（二重エラー防止）
-    return if attendance_record.clock_out.present?
+    return if attendance_record.clock_in.present?
 
-    errors.add(:attendance_record, "は勤務中の記録のため変更できません（退勤後にお申し込みください）")
+    errors.add(:attendance_record, "は出勤の打刻がないため変更できません")
+  end
+
+  # 退勤が未入力の記録は、退勤時刻を入れる申請だけを受け付ける（打刻忘れの回復・§6.8）。
+  # 未来の時刻は拒む: 勤務中に退勤を先に申請し、実際の勤務と違う時刻が残るのを防ぐ
+  def missing_clock_out_supplied
+    return if attendance_record.nil? || attendance_record.clock_in.blank? || attendance_record.clock_out.present?
+
+    if change_clock_in?
+      errors.add(:base, "退勤が未入力の記録です。退勤時刻も入力してください")
+    elsif new_clock_out.present? && new_clock_out > Time.current
+      errors.add(:new_clock_out, "は現在より前の時刻にしてください")
+    end
   end
 
   def requester_owns_target_record

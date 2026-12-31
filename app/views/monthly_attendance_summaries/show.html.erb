@@ -1,39 +1,96 @@
-<h1><%= @summary.year_month %> の締め</h1>
-<p>状態: <%= t("activerecord.attributes.monthly_attendance_summary.statuses.#{@summary.status}", default: @summary.status) %></p>
+<div class="mx-auto w-full max-w-4xl p-4">
+  <h1 class="text-2xl font-bold"><%= @summary.user.name %> さんの <%= @summary.year_month %> の締め</h1>
+  <p class="mt-2 text-gray-700">状態: <%= t("activerecord.attributes.monthly_attendance_summary.statuses.#{@summary.status}", default: @summary.status) %></p>
 
-<% if @summary.deferred? && @summary.deferral_reason.present? %>
-  <div class="banner banner-alert">差戻し理由: <%= @summary.deferral_reason %></div>
-<% end %>
+  <% if @summary.deferred? && @summary.deferral_reason.present? %>
+    <div class="mt-4 rounded border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-800">差戻し理由: <%= @summary.deferral_reason %></div>
+  <% end %>
 
-<dl>
-  <dt>実出勤日数</dt><dd><%= @summary.work_days %></dd>
-  <dt>総労働時間</dt><dd><%= @summary.total_work_hours %></dd>
-  <dt>総残業</dt><dd><%= @summary.total_overtime_hours %></dd>
-  <dt>深夜</dt><dd><%= @summary.total_deep_night_hours %></dd>
-</dl>
+  <% if @outdated %>
+    <div id="outdated-warning" class="mt-4 rounded border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-800">
+      締めた総残業（<%= @summary.total_overtime_hours %> 時間）が、現在の記録から計算した値（<%= @current_overtime_hours %> 時間）と一致しません。
+      <%= outdated_guidance(@previous_gaps, @previous) %>
+    </div>
+  <% end %>
+  <% if @summary.may_change_by?(@previous) %>
+    <div id="unsettled-warning" class="mt-4 rounded border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-800">
+      前の期（<%= @previous.year_month %>）がまだ提出されていないため、期をまたぐ週の勤怠が直されると、総残業が変わることがあります。
+    </div>
+  <% end %>
 
-<p><%= link_to "日別明細 CSV をダウンロード", detail_csv_monthly_attendance_summary_path(@summary), data: { turbo: false } %></p>
+  <% if !@summary.aggregating? && @uncounted.any? %>
+    <%= render "uncounted_warning", records: @uncounted, summary: @summary %>
+  <% end %>
+  <% if !@summary.aggregating? && @previous_gaps.any? %>
+    <%= render "previous_gap_warning", records: @previous_gaps, summary: @summary, previous: @previous %>
+  <% end %>
 
-<% if policy(@summary).submit? && (@summary.aggregating? || @summary.deferred?) %>
-  <% if @pending.any? %>
-    <p>承認手続き中・申請中の申請があるため提出できません:</p>
-    <ul>
-      <% @pending.started.each do |r| %><li>承認進行中: <%= r.class.model_name.human %> #<%= r.id %></li><% end %>
-      <% @pending.not_started.each do |r| %><li>申請中（キャンセルで提出可）: <%= r.class.model_name.human %> #<%= r.id %></li><% end %>
-    </ul>
-    <%= button_to "提出", submit_monthly_attendance_summary_path(@summary), method: :patch, disabled: true %>
+  <% if @summary.aggregating? %>
+    <p class="mt-4 text-gray-600">集計値は提出時に集計します。提出前の打刻は日別明細 CSV で確認できます。</p>
   <% else %>
-    <%= button_to (@summary.deferred? ? "再提出" : "提出"), submit_monthly_attendance_summary_path(@summary), method: :patch %>
+    <dl class="mt-6 grid grid-cols-2 gap-4 rounded border border-gray-300 p-4 sm:grid-cols-4">
+      <div><dt class="text-sm text-gray-500">実出勤日数</dt><dd class="text-lg font-bold"><%= @summary.work_days %></dd></div>
+      <div><dt class="text-sm text-gray-500">総労働時間</dt><dd class="text-lg font-bold"><%= @summary.total_work_hours %></dd></div>
+      <div><dt class="text-sm text-gray-500">総残業</dt><dd class="text-lg font-bold"><%= @summary.total_overtime_hours %></dd></div>
+      <div><dt class="text-sm text-gray-500">深夜</dt><dd class="text-lg font-bold"><%= @summary.total_deep_night_hours %></dd></div>
+    </dl>
   <% end %>
-<% end %>
 
-<% if policy(@summary).finalize? && @summary.submitted? %>
-  <%= button_to "確定", finalize_monthly_attendance_summary_path(@summary), method: :patch %>
-<% end %>
+  <p class="mt-4 text-sm"><%= link_to "日別明細 CSV をダウンロード", detail_csv_monthly_attendance_summary_path(@summary), data: { turbo: false }, class: "text-blue-600 hover:underline" %></p>
 
-<% if policy(@summary).defer? && (@summary.submitted? || @summary.finalized?) %>
-  <%= form_with url: defer_monthly_attendance_summary_path(@summary), method: :patch do |f| %>
-    <%= f.text_field :deferral_reason, placeholder: "差戻し理由" %>
-    <%= f.submit "差戻し" %>
+  <% if policy(@summary).submit? && (@summary.aggregating? || @summary.deferred?) %>
+    <% if !@period.ended? %>
+      <p class="mt-6 text-gray-600">締め期間が終わっていません。<%= @period.submittable_from %> から提出できます</p>
+    <% elsif MonthlySummaries::Submit.shift_open?(user: @summary.user, period: @period) %>
+      <p class="mt-6 text-gray-600">締め期間の最終日の勤務時間が終わっていません。終業時刻を過ぎてから提出してください</p>
+    <% elsif @pending.any? %>
+      <p class="mt-6 text-gray-600">承認手続き中・申請中の申請があるため提出できません:</p>
+      <ul class="mt-1 list-disc space-y-1 pl-5">
+        <% @pending.started.each do |r| %><li>承認進行中: <%= r.class.model_name.human %> #<%= r.id %></li><% end %>
+        <% @pending.not_started.each do |r| %><li><%= @open_record ? "申請中" : "申請中（キャンセルで提出可）" %>: <%= r.class.model_name.human %> #<%= r.id %></li><% end %>
+      </ul>
+      <% if @open_record && @pending.clock_change_for?(@open_record) %>
+        <p class="mt-3 text-gray-600">承認を待つ間、<%= @open_record.work_date %> の勤務の「退勤」は押さないでください。押すと承認できなくなります。まだ勤務中なら、<%= "本人が" unless @summary.user == current_user %>申請を取り消し、終わったときに退勤を打刻してください</p>
+      <% end %>
+      <%= button_to "提出", submit_monthly_attendance_summary_path(@summary), method: :patch, disabled: true, class: "mt-4 cursor-not-allowed rounded bg-gray-300 px-4 py-2 text-white" %>
+    <% elsif @open_record %>
+      <div id="clock-out-pending" class="mt-4 rounded border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-800">
+        <%= @open_record.work_date %> の退勤が記録されていないため、まだ提出できません。
+        <% if @summary.user == current_user %>
+          <ul class="mt-1 list-disc space-y-1 pl-5">
+            <li>すでに勤務を終えているなら、「退勤」は押さず、<%= link_to "実際の退勤時刻を申請", new_clock_change_request_path(attendance_record_id: @open_record.id), class: "underline" %>してください。承認されると提出できます</li>
+            <li>まだ勤務中なら、終わったときに退勤を打刻してください</li>
+            <% if Clockings.blocks_clock_in?(@open_record) %>
+              <li>
+                次の出勤は、<%= Clockings.clock_in_released_at(@open_record).in_time_zone(@summary.organization.time_zone).strftime("%-m月%-d日 %-H:%M") %> から、退勤を打たずにできます。
+                それより前に出勤するときは、退勤と出勤を打刻したあとで実際の退勤時刻を申請し、承認されてから提出してください
+              </li>
+            <% end %>
+          </ul>
+        <% else %>
+          本人に、実際の退勤時刻の申請（まだ勤務中なら、終わったときの退勤の打刻）を依頼してください。
+          勤務を終えている人に代理退勤を使わないでください。押した時刻まで働いた記録になります。
+        <% end %>
+      </div>
+    <% else %>
+      <% if @summary.aggregating? && @uncounted.any? %>
+        <%= render "uncounted_warning", records: @uncounted, summary: @summary %>
+      <% end %>
+      <% if @summary.aggregating? && @previous_gaps.any? %>
+        <%= render "previous_gap_warning", records: @previous_gaps, summary: @summary, previous: @previous %>
+      <% end %>
+      <%= button_to (@summary.deferred? ? "再提出" : "提出"), submit_monthly_attendance_summary_path(@summary), method: :patch, class: "mt-6 rounded bg-blue-600 px-4 py-2 text-white" %>
+    <% end %>
   <% end %>
-<% end %>
+
+  <% if policy(@summary).finalize? && @summary.submitted? && !@outdated %>
+    <%= button_to "確定", finalize_monthly_attendance_summary_path(@summary), method: :patch, class: "mt-6 rounded bg-blue-600 px-4 py-2 text-white" %>
+  <% end %>
+
+  <% if policy(@summary).defer? && (@summary.submitted? || @summary.finalized?) %>
+    <%= form_with url: defer_monthly_attendance_summary_path(@summary), method: :patch, class: "mt-6 flex flex-wrap items-center gap-2" do |f| %>
+      <%= f.text_field :deferral_reason, placeholder: "差戻し理由", class: "grow rounded border border-gray-300 px-3 py-2 text-sm" %>
+      <%= f.submit "差戻し", class: "rounded border border-red-300 px-4 py-2 text-red-700 hover:bg-red-50" %>
+    <% end %>
+  <% end %>
+</div>

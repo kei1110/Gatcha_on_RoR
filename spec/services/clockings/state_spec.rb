@@ -33,8 +33,8 @@ RSpec.describe Clockings::State do
       end
     end
 
-    it "夜勤の日付跨ぎ後も working（前日レコードを window で拾う）" do
-      travel_to Time.utc(2026, 6, 1, 22) do # JST 6/2 07:00
+    it "日付を跨いだ勤務中も working（前日レコードを window で拾う）" do
+      travel_to Time.utc(2026, 6, 1, 15, 30) do # JST 6/2 00:30
         expect(state.status).to eq(:working)
         expect(state.can_clock_out?).to be(true)
         expect(state.can_clock_in?).to be(false)

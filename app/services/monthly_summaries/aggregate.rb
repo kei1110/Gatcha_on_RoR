@@ -13,6 +13,20 @@ module MonthlySummaries
 
     def self.call(user:, period:, day_types: nil) = new(user:, period:, day_types:).call
 
+    # 現在の勤怠から数えた時間外（60h 超はここから決まる）。保存しない — 締めた行との照合に使う
+    def self.overtime_hours(user:, period:) = new(user:, period:).overtime_hours
+
+    # WeeklyOvertimeCalculator に渡す 1 日分の値。週 40h に数えない日の条件を PreviousPeriodGaps と共有する
+    def self.weekly_day(record, day_types)
+      { date: record.work_date,
+        actual_hours: record.actual_work_hours || 0,
+        daily_legal_overtime_hours: record.legal_overtime_hours || 0,
+        legal_holiday_work: holiday_work?(record, day_types),
+        flextime: record.work_pattern&.flextime? || false } # D7・未割当は false
+    end
+
+    def self.holiday_work?(record, day_types) = record.is_holiday_work && day_types[record.work_date] == :legal_holiday
+
     def initialize(user:, period:, day_types: nil)
       @user = user
       @period = period
@@ -26,6 +40,8 @@ module MonthlySummaries
         summary
       end
     end
+
+    def overtime_hours = ActsAsTenant.with_tenant(@user.organization) { total_overtime_hours }
 
     private
 
@@ -53,14 +69,7 @@ module MonthlySummaries
 
     # service は worked_records を calculator が食える値配列へ写すだけ。分配は WeeklyOvertimeCalculator（D8）。
     def weekly_overtime_hours
-      days = worked_records.map do |r|
-        { date: r.work_date,
-          actual_hours: r.actual_work_hours || 0,
-          daily_legal_overtime_hours: r.legal_overtime_hours || 0,
-          legal_holiday_work: holiday_work?(r),
-          flextime: r.work_pattern&.flextime? || false } # D7・未割当は false
-      end
-      WeeklyOvertimeCalculator.call(period_range: @period.range, days:)
+      WeeklyOvertimeCalculator.call(period_range: @period.range, days: worked_records.map { self.class.weekly_day(_1, day_types) })
     end
 
     # 出勤系 status かつ計算済みの AR を窓（week_window）で取得（D10・flextime 判定の N+1 回避）。
@@ -84,9 +93,7 @@ module MonthlySummaries
           .day_types(@period.week_window.first, @period.week_window.last)
     end
 
-    def holiday_work?(record)
-      record.is_holiday_work && day_types[record.work_date] == :legal_holiday
-    end
+    def holiday_work?(record) = self.class.holiday_work?(record, day_types)
 
     def scheduled_work_days
       @period.range.count { day_types[_1] == :weekday }

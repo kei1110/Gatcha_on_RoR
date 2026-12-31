@@ -31,6 +31,7 @@ class MonthlyAttendanceSummary < ApplicationRecord
     state :deferred
 
     event :submit do # 提出 / 再提出（副作用＝MonthlySummaries::Submit 側・3-2 設計 D2）
+      before { self.recalculation_needed_at = nil } # 全件再集計した値で提出するので、印は遷移と同じ保存で外す
       transitions from: %i[aggregating deferred], to: :submitted
     end
     event :finalize do
@@ -40,6 +41,21 @@ class MonthlyAttendanceSummary < ApplicationRecord
       transitions from: %i[submitted finalized], to: :deferred
     end
   end
+
+  def closed? = submitted? || finalized?
+
+  def period = AttendancePeriod.new(organization:, year_month:)
+
+  # 締めた値が現在の勤怠と一致しない（差戻し→再提出が要る・MonthlySummaries::CheckOutdated）
+  def recalculation_needed? = recalculation_needed_at.present?
+
+  # 前の期が未提出・差戻し中の間は、期をまたぐ週の勤怠を直せるので、締めた後でも値が変わり得る。
+  # previous = 同じ社員の前の期の行（無ければ nil）
+  def may_change_by?(previous)
+    closed? && previous.present? && !previous.closed? && period.week_window.first < period.range.first
+  end
+
+  def current_overtime_hours = MonthlySummaries::Aggregate.overtime_hours(user:, period:)
 
   private
 

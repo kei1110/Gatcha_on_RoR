@@ -18,10 +18,12 @@ module Home
     }.freeze
 
     # month: 月初日 / today: Organization#today / records: { work_date => AttendanceRecord }
-    def initialize(month:, today:, records:, day_types:)
+    # working_date: まだ勤務中とみなす記録の日（Clockings::State#working_date・なければ nil）
+    def initialize(month:, today:, records:, day_types:, working_date: nil)
       @month = month
       @today = today
       @records = records
+      @working_date = working_date
       @day_types = day_types
     end
 
@@ -41,8 +43,9 @@ module Home
       return :outside unless date.month == @month.month
 
       record = @records[date]
-      if record&.working?
-        date == @today ? :working : :stale_working
+      if record&.on_duty?
+        # 日付をまたぐ勤務では、前日や翌日の記録が勤務中になる
+        date == @working_date ? :working : :stale_working
       elsif record
         :clocked_out
       elsif holiday?(date)

@@ -4,7 +4,7 @@ module ClockChangeRequests
   # 打刻変更承認の副作用本体（SPEC §6.3・§7.4・2-3 設計 §2）。
   # 呼び出し元: ClockChangeRequest#apply_approval_effects!（Approvals::Approve の with_lock 内・同一 tx）。
   # 内側で rescue しない — ConflictError は raise 伝播し承認ごと atomic rollback。
-  # 処理順: ① FOR UPDATE ロック ② §7.4 競合チェック ③ 時刻更新（status 不変）④ §5 再計算 ⑤ 前後値 history。
+  # 処理順: ① FOR UPDATE ロック ② §7.4 競合チェック ③ 時刻更新（退勤が入った working は clocked_out へ・他の status は不変）④ §5 再計算 ⑤ 前後値 history。
   class ApplyApproval
     def self.call(clock_change_request:, acting_user:) = new(clock_change_request:, acting_user:).call
 
@@ -30,6 +30,8 @@ module ClockChangeRequests
 
     # §7.4: snapshot（Create 時の original_*）と現記録の厳密照合。DB 由来値同士の == 比較
     def check_conflict!(record)
+      # 申請後に全休が承認された日は、時刻が同じでも打刻を入れない（申請時の検証は再実行されない）
+      raise Approvals::ConflictError if record.on_leave?
       return if record.clock_in == @ccr.original_clock_in &&
                 record.clock_out == @ccr.original_clock_out
 
@@ -39,6 +41,7 @@ module ClockChangeRequests
     def apply_times!(record)
       record.clock_in  = @ccr.new_clock_in  if @ccr.change_clock_in? || @ccr.change_both?
       record.clock_out = @ccr.new_clock_out if @ccr.change_clock_out? || @ccr.change_both?
+      record.status = :clocked_out if record.working? && record.clock_out.present?
     end
 
     # 前後値の「前」（apply 前に捕捉）。AR#slice は string キーの hash を返す

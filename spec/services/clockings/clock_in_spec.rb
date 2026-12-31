@@ -54,10 +54,10 @@ RSpec.describe Clockings::ClockIn do
     end
   end
 
-  it "window 内に working が残っていれば :still_working（前日退勤忘れ・夜勤中の再出勤防止）" do
+  it "前日の勤務がまだ続いているとみなす間は :still_working（境界は missed_clock_out_spec）" do
     create(:attendance_record, user:, work_date: Date.new(2026, 5, 31),
            clock_in: Time.utc(2026, 5, 31, 0))
-    travel_to Time.utc(2026, 6, 1, 1) do
+    travel_to Time.utc(2026, 5, 31, 15, 30) do # JST 6/1 00:30（出勤から 15 時間 30 分）
       expect(described_class.call(user:).error).to eq(:still_working)
     end
   end
@@ -85,7 +85,7 @@ RSpec.describe Clockings::ClockIn do
              clock_in: Time.utc(2026, 6, 1, 0), clock_out: Time.utc(2026, 6, 1, 0, 30))
       relation = user.attendance_records
       allow(user).to receive(:attendance_records).and_return(relation)
-      allow(relation).to receive(:exists?).and_return(false) # 同日ガードだけ素通りさせ index を実発火させる
+      allow(relation).to receive(:lock).and_return(AttendanceRecord.none) # 同日ガードだけ素通りさせ index を実発火させる
 
       result = described_class.call(user:)
       expect(result).not_to be_success

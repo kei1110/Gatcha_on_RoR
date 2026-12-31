@@ -94,6 +94,13 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 - **HOW**: アプリが意味を持たせたい例外（`RecordNotFound` → 404 等）は `rescue_from` で controller 層で描画する。テナント解決 404 の `reset_session` が実際に効いているのはこの構造のおかげ
 - verified: rack-session 2.1.2 / Rails 8.1.3 / 2026-06-11
 
+### 定義のない CSS クラスは黙って無視される — spec は通り、警告が目に留まらない
+
+- **WHAT**: 締めの警告に付けた `banner banner-alert` は、どこにも定義がなかった。文言は出るので request spec は通るが、枠も色もない普通の文章に見えていた（3-2 から PR #96 まで気づかなかった）。layout の `<main>` は横並び（`flex`）のため、囲みのない画面は見出し・警告・ボタンが横一列にもなる
+- **WHY**: Tailwind は知らないクラス名に何も出力せず、エラーにもしない。request spec は HTML の文字しか見ない
+- **HOW**: view は `<div class="mx-auto w-full max-w-… p-4">` で全体を囲み、警告は `rounded border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-800` を使う。画面を足すか変えたら、PC と狭い幅の両方をブラウザで見る
+- verified: 2026-12-29（PR #97・ブラウザで確認）
+
 ## acts_as_tenant
 
 ### バリデーション内のスコープ依存クエリは `without_tenant` 文脈で fail-open し得る
@@ -143,6 +150,13 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 - verified: pundit / Rails 8.1.3 / 2026-06-13（1-3 Task 5 で実装・§3.4 / §5 設計）
 
 ## テスト基盤
+
+### `sign_in` は次のリクエストまで積まれる — 先に積んだ人を無効にすると、後から別の人で入れない
+
+- **WHAT**: `before` で社員に `sign_in` し、example の中でその社員を無効にしてから人事で `sign_in` すると、人事のリクエストが 302 でログイン画面へ飛ぶ。間に `sign_out` を足しても同じ
+- **WHY**: `sign_in`（Warden の `login_as`）も `sign_out` も、次のリクエストの冒頭で積んだ順に実行される。先頭の「無効な社員のログイン」で Devise の `activatable` フックが `throw :warden` し、残りは実行されない
+- **HOW**: 人事で `sign_in` して 1 回リクエストを通してから、社員を無効にする
+- verified: 2026-12-29（PR #95・devise と warden のソースで確認）
 
 ### `sign_in` / `login_as` は本物のセッション復元経路を踏まない
 
@@ -234,11 +248,11 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 - **HOW**: ロック取得順を制御したい・件数が小さい（1 リクエストの日数ぶん等）なら `find_each` をやめて **`.order(:col).each`** にする（全件ロードするがバッチング不要な規模なら問題ない）。4-2c-3a では `Withdraw#restore_attendance_records` を `find_each`（id 順）→ `.order(:work_date).each` にして `ApplyApproval`（work_date 昇順でロック）と同一テーブル内のロック取得順を揃え、循環待ちを構造的に消した（設計書 §3.3 の同一テーブル内順序規約）。「find_each + order」は id 順に落ちるため**順序を揃えたつもりで揃っていない**罠になる
 - verified: Rails 8.1.3 / 2026-07-12（4-2c-3a Task 3 レビューで実踏。`AttendanceRecord` は `[user_id, work_date]` unique ゆえ work_date が決定的な全順序キー）
 
-### `Clockings::Recalculate` は `work_pattern` nil で黙って no-op — 再計算の有無を問う spec は偽の緑になる
+### `Clockings::Recalculate` は `work_pattern` か `clock_out` が nil だと黙って no-op — 再計算の有無を問う spec は偽の緑になる
 
-- **WHAT**: `Recalculate#call` は先頭で `pattern = @record.work_pattern; next @record if pattern.nil?` と早期 return する（未割当日は「全列 NULL = 未計算」の意味論）。`attendance_records` factory は `work_pattern` を設定しないため、**work_pattern を明示せずに作った AR で「再計算が走る／走らない」を検証すると、実装のどちらでも緑**になる
+- **WHAT**: `Recalculate#call` は、`work_pattern` か `clock_out` が nil の記録には何もしない（未割当日と退勤が未入力の日は「全列 NULL = 未計算」の意味論）。`attendance_records` factory は `work_pattern` を設定しないため、**work_pattern を明示せずに作った AR で「再計算が走る／走らない」を検証すると、実装のどちらでも緑**になる
 - **WHY**: 検証したい分岐（呼び出し側のガード）より下流に、もう一つの無音の早期 return がある。テストは「計算列が変わらないこと」を assert するが、変わらない理由が**ガードではなく pattern nil** にすり替わる。assert は通るので気づけない
-- **HOW**: 再計算の有無を問う spec は AR に **`work_pattern: create(:work_pattern)` を明示**し、`clock_in` も対象 `work_date` と同じ日に揃える（factory 既定の `clock_in` は 2026-06-01 固定で、`work_date` だけ変えると日付がずれる）。**判別性は必ず実証する** — 呼び出し側のガード行を一時的に削って spec が FAIL することを確認し、確認後に revert する。緑のままなら、そのテストは何も守っていない
+- **HOW**: 再計算の有無を問う spec は AR に **`work_pattern: create(:work_pattern)` と `clock_out` を明示**し、`clock_in` も対象 `work_date` と同じ日に揃える（factory 既定の `clock_in` は 2026-06-01 固定で、`work_date` だけ変えると日付がずれる）。**判別性は必ず実証する** — 呼び出し側のガード行を一時的に削って spec が FAIL することを確認し、確認後に revert する。緑のままなら、そのテストは何も守っていない
 - verified: Rails 8.1.3 / 2026-08-08（重複 LR 撤回の貼り直しで `return if record.on_leave?` の判断を固定しようとした spec が、work_pattern 欠落でガード削除後も緑だった。付与後は `late_minutes: 30 → 0` で FAIL し判別性を得た）
 
 ### 実時刻の「直近 N 日」窓を固定日付の spec で叩くと、経過日数だけで後から破裂する
@@ -274,6 +288,12 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 - verified: 2026-06-12（0b-3 Task 6 品質レビューで予防的に記録・エクスポート未実装のため発火例なし）
 
 ## DB / マイグレーション
+
+### 開発 DB で migration を流すと、`db/schema.rb` の列の並びが大きく変わる（verified 2026-12-28）
+
+- **WHAT**: 列を 1 つ足しただけで、`db/schema.rb` に 80 行以上の並び替えの差分が出る。`db/queue_schema.rb` も書き換わる
+- **WHY**: いまの Rails は列を DB にある順で書き出す。コミット済みの schema.rb は列名順なので、migration を重ねて作った開発 DB から書き出すと順が変わる。CI は schema.rb から DB を作って比べるため、並びが違っても通る
+- **HOW**: `git checkout -- db/schema.rb db/queue_schema.rb` のあと、`RAILS_ENV=test bin/rails db:test:purge && RAILS_ENV=test bin/rails db:schema:load && RAILS_ENV=test bin/rails db:migrate`。足した列だけの差分になる（purge を省くと、migration が適用済みとみなされて列が入らない）。最後に `git checkout -- db/queue_schema.rb`
 
 ### Rails 8 の exclusion constraint WHERE 句 schema dump バグ（裸カラム述語のみ発火）
 
@@ -362,7 +382,48 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 
 ---
 
+### 設定行のない組織を先読みすると、別のインスタンスが設定を作ったあとの `organization.setting` が落ちる（verified 2026-12-29）
+
+- **WHAT**: `includes(organization: :organization_setting)` で読んだ締めから `summary.organization.setting` を呼ぶと、`RecordInvalid`（Organizationはすでに存在します）になる
+- **WHY**: 先読みの時点で設定行がないと、その組織のインスタンスは「なし」を覚える。同じリクエストの中で `current_tenant.setting` が行を作っても伝わらない。`create_or_find_by!` が拾うのは DB の `RecordNotUnique` だけで、`OrganizationSetting` の一意性の検証が先に失敗するため、既存の行を探す側へ進まない
+- **HOW**: 締め期間などを作るときは、レコードから辿った組織ではなく `ActsAsTenant.current_tenant` を使う（`MonthlySummaries::PreviousPeriodGaps`）。レコードの組織と一致するかは別に確かめる。起きるのは設定行がまだない組織の最初のアクセスだけ。`Organization#setting` 自体は直していない
+
+### 状態遷移の前の書き込みを tx の外に置くと、遷移が拒まれても残る（verified 2026-12-29）
+
+- **WHAT**: 締めの提出で、未計算の日の計算し直しを tx の外（`submit!` の前）に置いた。提出済みの締めへもう一度提出が届くと、`submit!` は拒むのに勤怠の計算だけが commit される。集計は欠けたまま「集計に入っていない日」の警告が消える
+- **WHY**: 状態を確かめるのは遷移のイベントだけで、policy も controller も見ていない。「例外を握る処理は tx の外へ」の定石だけに従うと、拒まれる場合の巻き戻しから外れる
+- **HOW**: 遷移と同じ tx に入れる。中で例外を握るなら savepoint（`requires_new: true`）で囲み、`rescue` をその外側に置く（`Clockings.recalculate_safely`）。spec は、締めた期へ提出して拒まれ、かつ勤怠が変わらないことを見る
+
+### commit 後の再計算は、手元のオブジェクトでなくロックして読み直した行から行う（verified 2026-12-28）
+
+- **WHAT**: 退勤を commit した後に計算 8 列を書く処理が、手元の `record` の status で計算していた。間に休暇の撤回が入ると、`clocked_out` へ戻った日に半休として計算した値（遅刻なし・休憩半分）が残った
+- **WHY**: 打刻を守るために再計算をロックの外へ出すと、commit と再計算の間に別の更新が入り得る。`update!` は変わった列だけを書くので、古い前提の値が新しい status と並ぶ
+- **HOW**: 再計算側で `with_lock` を取り、読み直した行で前提（退勤が入っているか）を確かめてから計算と更新をする。呼び出し元のトランザクション内でも、同じ行のロックなら取り直しになるだけで待ちは増えない
+
+### 1 列の status に「休暇」と「勤務中」が同居すると、status だけの判定が半休を取りこぼす（verified 2026-12-28）
+
+- **WHAT**: 出勤・退勤・ホーム・代理打刻一覧が `status: :working` で勤務中を判定しており、半休の日は出勤も退勤も打刻できなかった（半休は打刻の前後で status が変わらない）
+- **WHY**: 半休の承認が `working` を上書きする経路も、打刻より先に行を作る経路もある。`working` だけを見る述語は、どちらの順でも半休を「勤務していない」と読む
+- **HOW**: 勤務中かどうかは `AttendanceRecord.working_within` / `awaiting_clock_out` / `#on_duty?` を通す。これから出勤できる行かは `#awaiting_clock_in?`。`working?` や「当日の行があるか」を直接の判定に使わない
+
+---
+
 ## テスト / 検証プロセス
+
+### 途中のレコードを factory で作る request spec は「そこへ至る入口が無い」ことを検出できない（verified 2026-12-28）
+- **WHAT**: 締め提出の spec は `create(:monthly_attendance_summary)` から始まるため、アプリ内にその行を作る経路が無くても緑だった。実際には、初めての締めを誰も提出できなかった。
+- **WHY**: factory は本来アプリが作るはずの前提を代わりに満たす。行を作る処理を後続スライスへ申し送ると、申し送り先で落ちても赤くならない。
+- **HOW**: 動線ごとに 1 例は、行を作る処理（ジョブ・サービス）から画面のリンクをたどって最後まで通す。あわせて、行を増やす変更では、行の有無を「処理済み」の目印にしている箇所（CSV・一覧）が無いかを調べる。
+
+### 相手レコードの状態を見る検証を毎回走らせると、却下も取消もできなくなる（verified 2026-12-28 / aasm の `whiny_persistence`）
+- **WHAT**: 打刻変更申請の「対象記録が全休でない」「時刻が矛盾しない」検証が、状態遷移の保存でも走っていた。申請後に同じ日の全休が承認されると、`approve!` / `reject!` / `cancel!` がすべて `RecordInvalid` になり、承認待ちのまま残った申請が締めの提出も止め続けた。
+- **WHY**: AASM の bang イベントは `save` を通る。自分の列ではなく相手の状態に依存する検証は、自分が変わらなくても後から偽になる。
+- **HOW**: 相手の状態を見る検証は `on: :create` にし、承認・撤回承認の時点では副作用 service の競合チェックで改めて確かめる。検証だけを外すと、食い違ったまま適用される。撤回申請のように 1 回しか使えない遷移の入口では、その遷移に限って検証も走らせる（通すと、承認できない申請で機会を使い切る）。テナントの一致や本人の記録かどうかは、毎回の検証のまま残す。
+
+### リンクの有無だけを見る request spec は、リンク先が 404 でも緑（verified 2026-12-28）
+- **WHAT**: 申請一覧とホームの「打刻変更申請」リンクは、必須の `attendance_record_id` を渡しておらず、押すと 404 だった。spec は `include(new_clock_change_request_path)` でリンクの存在だけを、別の例で ID を渡した画面表示だけを確かめていたため、どちらも緑だった。
+- **WHY**: リンク元とリンク先を別々に確かめると、間をつなぐパラメータの欠落が抜け落ちる。
+- **HOW**: 動線の spec は、レスポンスから `href` を取り出し、その URL を実際に `get` する。
 
 ### bin/brakeman は `--ensure-latest` 注入 — 新版リリースで突然 exit 5
 

@@ -15,8 +15,10 @@ RSpec.describe MonthlySummaries::Finalize, type: :model do
     expect { described_class.call(summary:) }.to raise_error(AASM::InvalidTransition)
   end
 
-  it "D7: Aggregate を呼ばない（確定値が確定後に動かない）" do
+  it "D7: 集計値を書き換えない" do
+    summary.update!(work_days: 20, total_work_hours: 160) # 勤怠がないので、集計し直せば 0 になる値
     expect(MonthlySummaries::Aggregate).not_to receive(:call)
     described_class.call(summary:)
+    expect(summary.reload).to have_attributes(status: "finalized", work_days: 20, total_work_hours: 160)
   end
 end

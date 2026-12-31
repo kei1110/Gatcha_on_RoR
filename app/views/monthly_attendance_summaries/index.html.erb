@@ -1,27 +1,50 @@
-<h1>月次締め</h1>
-<section>
-  <h2>月次サマリ CSV</h2>
-  <%= form_with url: summary_csv_monthly_attendance_summaries_path, method: :get, data: { turbo: false } do |f| %>
-    <%= f.label :year_month, "対象月（YYYY-MM）" %>
-    <%= f.text_field :year_month, value: @summaries.first&.year_month, placeholder: "2026-03" %>
-    <%= f.submit "サマリ CSV をダウンロード" %>
+<div class="mx-auto w-full max-w-4xl p-4">
+  <h1 class="text-2xl font-bold">月次締め</h1>
+  <section class="mt-6 rounded border border-gray-300 p-4">
+    <h2 class="text-lg font-bold">月次サマリ CSV</h2>
+    <%= form_with url: summary_csv_monthly_attendance_summaries_path, method: :get, data: { turbo: false }, class: "mt-3 flex flex-wrap items-center gap-3 text-sm" do |f| %>
+      <%= f.label :year_month, "対象月（YYYY-MM）" %>
+      <%= f.text_field :year_month, value: @summaries.find { !_1.aggregating? }&.year_month, placeholder: "2026-03", class: "w-32 rounded border border-gray-300 px-2 py-1 text-sm" %>
+      <span class="text-gray-500">未提出の社員は含まれません</span>
+      <%= f.submit "サマリ CSV をダウンロード", class: "rounded border border-gray-300 px-4 py-2 text-gray-700 hover:bg-gray-100" %>
+    <% end %>
+  </section>
+  <%= form_with url: bulk_finalize_monthly_attendance_summaries_path, method: :patch, class: "mt-6" do |f| %>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="text-left text-gray-500">
+            <th class="p-2"></th><th class="p-2">社員</th><th class="p-2">対象月</th><th class="p-2">状態</th><th class="min-w-28 p-2">注意</th><th class="p-2"></th>
+          </tr>
+        </thead>
+        <tbody>
+          <% @summaries.each do |s| %>
+            <tr class="border-t border-gray-200">
+              <td class="p-2"><%= check_box_tag "summary_ids[]", s.id if s.submitted? && !s.recalculation_needed? %></td>
+              <td class="p-2"><%= s.user.employee_code %> <%= s.user.name %></td>
+              <td class="whitespace-nowrap p-2"><%= s.year_month %></td>
+              <td class="whitespace-nowrap p-2"><%= t("activerecord.attributes.monthly_attendance_summary.statuses.#{s.status}", default: s.status) %></td>
+              <td class="p-2 text-yellow-800">
+                <% if s.closed? && s.recalculation_needed? %>
+                  照合時に記録と不一致
+                <% elsif @unsettled_ids.include?(s.id) %>
+                  前の期が未提出
+                <% end %>
+                <% if (dates = @uncounted_dates[s.id]) %>
+                  <div>集計に入っていない日が <%= dates.size %> 日</div>
+                <% end %>
+                <% if @previous_gaps.key?(s.id) %>
+                  <div>前の期に集計に入っていない日があり、総残業の確認が必要</div>
+                <% end %>
+              </td>
+              <td class="whitespace-nowrap p-2 text-right"><%= link_to "詳細", monthly_attendance_summary_path(s), class: "text-blue-600 hover:underline" %></td>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    </div>
+    <% if policy(MonthlyAttendanceSummary).bulk_finalize? %>
+      <%= f.submit "選択を一括確定", class: "mt-4 rounded bg-blue-600 px-4 py-2 text-white" %>
+    <% end %>
   <% end %>
-</section>
-<%= form_with url: bulk_finalize_monthly_attendance_summaries_path, method: :patch do |f| %>
-  <table>
-    <thead><tr><th></th><th>対象月</th><th>状態</th><th></th></tr></thead>
-    <tbody>
-      <% @summaries.each do |s| %>
-        <tr>
-          <td><%= check_box_tag "summary_ids[]", s.id if s.submitted? %></td>
-          <td><%= s.year_month %></td>
-          <td><%= t("activerecord.attributes.monthly_attendance_summary.statuses.#{s.status}", default: s.status) %></td>
-          <td><%= link_to "詳細", monthly_attendance_summary_path(s) %></td>
-        </tr>
-      <% end %>
-    </tbody>
-  </table>
-  <% if policy(MonthlyAttendanceSummary).bulk_finalize? %>
-    <%= f.submit "選択を一括確定" %>
-  <% end %>
-<% end %>
+</div>
