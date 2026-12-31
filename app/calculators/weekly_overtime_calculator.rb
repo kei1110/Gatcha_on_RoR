@@ -7,8 +7,6 @@ require "bigdecimal"
 #   ＝§2.2-1 の分単位中間計算規約からの明示的逸脱。将来「分へ揃える」手戻りを防ぐため本コメントを残す。
 # 週は暦週（日曜起算・労基法 32 条 1 項／昭 63.1.1 基発 1 号）。期間帰属・法定休日/flextime 除外・重複控除を内包。
 class WeeklyOvertimeCalculator
-  WEEKLY_LEGAL_HOURS = BigDecimal("40") # 労基法 32 条 1 項・法定値固定（テナント改変不可）
-
   # 週 40h に数える日か。法定休日労働とフレックスは別に扱う
   def self.countable?(day) = !day[:legal_holiday_work] && !day[:flextime]
 
@@ -22,7 +20,7 @@ class WeeklyOvertimeCalculator
       countable = week_days.select { |d| countable?(d) }
       actual = countable.sum(BigDecimal("0")) { |d| d[:actual_hours] }
       daily  = countable.sum(BigDecimal("0")) { |d| d[:daily_legal_overtime_hours] }
-      [ actual - WEEKLY_LEGAL_HOURS - daily, BigDecimal("0") ].max
+      [ actual - Compliance::LegalLimits::WEEKLY_HOURS - daily, BigDecimal("0") ].max
     end
   end
 end

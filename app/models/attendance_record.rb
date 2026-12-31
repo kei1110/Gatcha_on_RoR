@@ -25,6 +25,9 @@ class AttendanceRecord < ApplicationRecord
   # 出勤打刻があり退勤が未入力なら「勤務中」とみなす status。status だけでは決まらない（半休は打刻の前後で変わらない）
   WORKING_STATUSES = (%w[working] + HALF_DAY_STATUSES).freeze
 
+  # 月次の集計に入り得る status。全休・欠勤は入らない（3-1 設計 D10）
+  WORKED_STATUSES = (WORKING_STATUSES + %w[clocked_out]).freeze
+
   # 「打刻なし」状態群 = 休暇 + 欠勤（4-2）。clock_in presence 検証のスキップ対象。
   # leave_type は休暇のみ（absent は leave_type なし）ゆえ LEAVE_STATUSES と別概念。
   NO_CLOCK_STATUSES = (LEAVE_STATUSES + %w[absent]).freeze
@@ -67,9 +70,13 @@ class AttendanceRecord < ApplicationRecord
   # `where(is_late: false)` は SQL 3 値論理で NULL（未計算）行を黙って落とす（1-2 設計 R9）
   scope :calculated, -> { where.not(actual_work_hours: nil) }
 
+  # 月次の集計（日次・週次とも）の母数。未計算の行を入れると「出勤日 +1・時間 0」の水増しになる。
+  # 出勤したのに、ここに入らない記録は uncounted（status が対象外の日はどちらにも入らない・社労士確認 #28）
+  scope :counted_in_summary, -> { where(status: WORKED_STATUSES).calculated }
+
   # 出勤したのに、労働時間が計算されていない記録。月次の集計に入らない（退勤が未入力・勤務パターンが未割当・計算の失敗）
   scope :uncounted, -> {
-    where(status: WORKING_STATUSES + %w[clocked_out], actual_work_hours: nil).where.not(clock_in: nil)
+    where(status: WORKED_STATUSES, actual_work_hours: nil).where.not(clock_in: nil)
   }
 
   validates :work_date, presence: true

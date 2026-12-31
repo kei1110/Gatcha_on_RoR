@@ -196,7 +196,7 @@ RSpec.describe LeaveRequests::Withdraw do
         expect(history.note).to include(surviving.id.to_s) # その日を「今どの申請が所有するか」
       end
 
-      # 打刻のある日を全休へ再分類すると Aggregate の WORKED_STATUSES から外れ、実労働が
+      # 打刻のある日を全休へ再分類すると AttendanceRecord::WORKED_STATUSES から外れ、実労働が
       # 総労働時間・時間外・60h 超の母数から丸ごと消える（打刻列は行に残るのに集計から落ちる）。
       # 同 service の分岐②「実打刻がある → 実労働を欠勤として記録しない」と同じ原則を守り、
       # status の変更は未打刻日に限る。帰属（leave_type_id）は常に直す（labor-law レビュー C1）
@@ -212,7 +212,7 @@ RSpec.describe LeaveRequests::Withdraw do
 
         record.reload
         expect(record.status).to eq("afternoon_half")                      # 集計母数に残り続ける
-        expect(MonthlySummaries::Aggregate::WORKED_STATUSES).to include(:afternoon_half)
+        expect(AttendanceRecord::WORKED_STATUSES).to include("afternoon_half")
         expect(record.leave_type_id).to eq(paid_type.id)                   # 帰属だけ直る
         expect(record.late_minutes).to eq(30)                              # 計算列も動かさない
       end

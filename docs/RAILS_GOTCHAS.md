@@ -140,6 +140,13 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 - **HOW**: 書き込み service は `with_tenant` へ入る**前**に、操作者（actor）と対象（target）の `organization_id` 一致を独立に検証する（`Absences::Confirm#guard_actor_same_organization!`）。controller の `policy_scope` が一次防衛だが、service 単体でも fail-closed に倒すこと。「複合 FK が最終防衛」と書かれたコメントを、`with_tenant` で自己ラップする service に対して信用しない
 - verified: Rails 8.1.3 / 2026-07-09（4-2c-2 の tenant-isolation レビューで検出。実害到達経路は controller の `policy_scope(User)` と `warden_tenant_guard` により塞がれていたが、service 単体では素通りだった）
 
+### model / service spec で `current_tenant = nil` にしても、テナント未設定にはならない（verified 2026-12-31）
+
+- **WHAT**: 「テナントが未設定でも動く」ことを確かめる例が、実際には別の組織の文脈を試していた（4-3a の `period_figures_spec`）
+- **WHY**: gem は `current_tenant` が空なら `test_tenant` を使う。`spec/support/tenant.rb` は request / system 以外の spec で、毎回新しい組織を `test_tenant` に入れる
+- **HOW**: 未設定を試すときは `ActsAsTenant.test_tenant = nil` にしてから `with_tenant(nil) { ... }` で呼び、`ensure` で戻す。別の組織の文脈は `with_tenant(create(:organization)) { ... }` で、別の例にする
+- verified: acts_as_tenant 2.3.5 / 2026-12-31（4-3a の tenant-isolation レビュー）
+
 ## Pundit / 認可
 
 ### `policy_scope(Model)` の Scope 解決規則（top-level Policy 不在で `NotDefinedError`）

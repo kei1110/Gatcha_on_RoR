@@ -128,7 +128,7 @@ module LeaveRequests
     # AR の帰属（leave_type_id）を生存 LR へ揃える。
     #
     # **status を変えるのは未打刻日に限る**（labor-law レビュー C1）。打刻のある日を全休へ
-    # 再分類すると `MonthlySummaries::Aggregate::WORKED_STATUSES` から外れ、打刻列が行に残ったまま
+    # 再分類すると `AttendanceRecord::WORKED_STATUSES` から外れ、打刻列が行に残ったまま
     # その日の実労働が総労働時間・時間外・60h 超の母数から消える。分岐②「実打刻がある →
     # 実労働を欠勤として記録しない」と同じ原則を、撤回経路にも通す。
     #
