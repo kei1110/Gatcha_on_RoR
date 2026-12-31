@@ -9,6 +9,9 @@ require "bigdecimal"
 class WeeklyOvertimeCalculator
   WEEKLY_LEGAL_HOURS = BigDecimal("40") # 労基法 32 条 1 項・法定値固定（テナント改変不可）
 
+  # 週 40h に数える日か。法定休日労働とフレックスは別に扱う
+  def self.countable?(day) = !day[:legal_holiday_work] && !day[:flextime]
+
   # period_range : Range<Date>（= AttendancePeriod#range）。土曜の帰属判定に使う。
   # days : [{ date:, actual_hours:, daily_legal_overtime_hours:, legal_holiday_work:, flextime: }, ...]
   def self.call(period_range:, days:)
@@ -16,7 +19,7 @@ class WeeklyOvertimeCalculator
       saturday = week_start + 6
       next BigDecimal("0") unless period_range.cover?(saturday)
 
-      countable = week_days.reject { |d| d[:legal_holiday_work] || d[:flextime] }
+      countable = week_days.select { |d| countable?(d) }
       actual = countable.sum(BigDecimal("0")) { |d| d[:actual_hours] }
       daily  = countable.sum(BigDecimal("0")) { |d| d[:daily_legal_overtime_hours] }
       [ actual - WEEKLY_LEGAL_HOURS - daily, BigDecimal("0") ].max

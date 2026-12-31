@@ -33,6 +33,9 @@
                 <% if (dates = @uncounted_dates[s.id]) %>
                   <div>集計に入っていない日が <%= dates.size %> 日</div>
                 <% end %>
+                <% if @previous_gaps.key?(s.id) %>
+                  <div>前の期に集計に入っていない日があり、総残業の確認が必要</div>
+                <% end %>
               </td>
               <td class="whitespace-nowrap p-2 text-right"><%= link_to "詳細", monthly_attendance_summary_path(s), class: "text-blue-600 hover:underline" %></td>
             </tr>

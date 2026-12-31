@@ -42,7 +42,18 @@ module MonthlySummaries
     def body
       "#{@user.name} さんの #{@summary.year_month} の締めは、総残業が #{@summary.total_overtime_hours} 時間で" \
         "保存されていますが、現在の記録では #{@check.current_overtime_hours} 時間です。" \
-        "差し戻して再提出すると更新されます。支給済みの場合の扱いは、別途ご確認ください。"
+        "#{guidance}支給済みの場合の扱いは、別途ご確認ください。"
+    end
+
+    # 前の期に集計に入っていない日があるときに差し戻して再提出すると、正しい時間外まで消える（SPEC §6.6）
+    def guidance
+      gaps = PreviousPeriodGaps.call(summaries: [ @summary ])[@summary.id]
+      return "差し戻して再提出すると更新されます。" if gaps.nil?
+
+      "前の期に集計に入っていない日（#{gaps.map(&:work_date).join("、")}）があるため、差し戻す前に、締めの詳細で直し方を確かめてください。"
+    rescue StandardError => e # 通知は 1 回きりなので、案内を作れなくても不一致は知らせる
+      report(e)
+      "差し戻す前に、締めの詳細で直し方を確かめてください。"
     end
 
     def report(error)

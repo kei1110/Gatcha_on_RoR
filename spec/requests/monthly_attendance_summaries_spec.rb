@@ -134,7 +134,7 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
         open_record.update!(status: :clocked_out, clock_out: Time.utc(2026, 3, 31, 9), work_pattern: create(:work_pattern))
       end
       get monthly_attendance_summary_path(summary), headers: host_headers
-      expect(page.at_css("#uncounted-warning").text).to include("提出のときに計算し直します")
+      expect(page.at_css("#uncounted-warning").text).to include("2026-03 を提出するときに計算し直します")
       summary.update!(status: :submitted)
       get monthly_attendance_summary_path(summary), headers: host_headers
       expect(page.at_css("#uncounted-warning").text).to include("上長か人事が差し戻し、再提出すると計算し直します")

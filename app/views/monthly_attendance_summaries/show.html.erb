@@ -9,7 +9,7 @@
   <% if @outdated %>
     <div id="outdated-warning" class="mt-4 rounded border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-800">
       締めた総残業（<%= @summary.total_overtime_hours %> 時間）が、現在の記録から計算した値（<%= @current_overtime_hours %> 時間）と一致しません。
-      差し戻して再提出すると更新されます。
+      <%= outdated_guidance(@previous_gaps, @previous) %>
     </div>
   <% end %>
   <% if @summary.may_change_by?(@previous) %>
@@ -20,6 +20,9 @@
 
   <% if !@summary.aggregating? && @uncounted.any? %>
     <%= render "uncounted_warning", records: @uncounted, summary: @summary %>
+  <% end %>
+  <% if !@summary.aggregating? && @previous_gaps.any? %>
+    <%= render "previous_gap_warning", records: @previous_gaps, summary: @summary, previous: @previous %>
   <% end %>
 
   <% if @summary.aggregating? %>
@@ -72,6 +75,9 @@
     <% else %>
       <% if @summary.aggregating? && @uncounted.any? %>
         <%= render "uncounted_warning", records: @uncounted, summary: @summary %>
+      <% end %>
+      <% if @summary.aggregating? && @previous_gaps.any? %>
+        <%= render "previous_gap_warning", records: @previous_gaps, summary: @summary, previous: @previous %>
       <% end %>
       <%= button_to (@summary.deferred? ? "再提出" : "提出"), submit_monthly_attendance_summary_path(@summary), method: :patch, class: "mt-6 rounded bg-blue-600 px-4 py-2 text-white" %>
     <% end %>

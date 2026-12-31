@@ -97,6 +97,12 @@ class AttendanceRecord < ApplicationRecord
     work_pattern_id.nil? ? :pattern_unassigned : :not_calculated
   end
 
+  # 集計に入らない日を、画面の手続き（打刻変更・差戻しと再提出）で直せるか。
+  # 勤務パターンが未割当の日は、退勤時刻を入れても計算されない。退職した社員の退勤時刻は、入れる手段がない
+  def uncounted_fixable?
+    work_pattern_id.present? && (clock_out.present? || user.active?)
+  end
+
   # 退勤したときの status。半休は維持する（休暇の事実と半休の計算を失わない）
   def status_after_clock_out = working? ? "clocked_out" : status
 

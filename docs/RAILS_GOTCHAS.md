@@ -382,6 +382,12 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 
 ---
 
+### 設定行のない組織を先読みすると、別のインスタンスが設定を作ったあとの `organization.setting` が落ちる（verified 2026-12-29）
+
+- **WHAT**: `includes(organization: :organization_setting)` で読んだ締めから `summary.organization.setting` を呼ぶと、`RecordInvalid`（Organizationはすでに存在します）になる
+- **WHY**: 先読みの時点で設定行がないと、その組織のインスタンスは「なし」を覚える。同じリクエストの中で `current_tenant.setting` が行を作っても伝わらない。`create_or_find_by!` が拾うのは DB の `RecordNotUnique` だけで、`OrganizationSetting` の一意性の検証が先に失敗するため、既存の行を探す側へ進まない
+- **HOW**: 締め期間などを作るときは、レコードから辿った組織ではなく `ActsAsTenant.current_tenant` を使う（`MonthlySummaries::PreviousPeriodGaps`）。レコードの組織と一致するかは別に確かめる。起きるのは設定行がまだない組織の最初のアクセスだけ。`Organization#setting` 自体は直していない
+
 ### 状態遷移の前の書き込みを tx の外に置くと、遷移が拒まれても残る（verified 2026-12-29）
 
 - **WHAT**: 締めの提出で、未計算の日の計算し直しを tx の外（`submit!` の前）に置いた。提出済みの締めへもう一度提出が届くと、`submit!` は拒むのに勤怠の計算だけが commit される。集計は欠けたまま「集計に入っていない日」の警告が消える
