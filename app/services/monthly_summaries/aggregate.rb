@@ -6,6 +6,7 @@ module MonthlySummaries
   # 集計の期間は締め期間（AttendancePeriod・closing_day 基準）。判定（§8 コンプラ）はしない＝素材保存のみ。
   # 無条件上書き（F1）: status は見ない純関数。submitted/finalized を上書きしないゲートは呼び出し側責務（3-2/4-2）。
   class Aggregate
+    # day_types を渡すときは period.week_window の全日を含めること
     def self.call(user:, period:, day_types: nil) = new(user:, period:, day_types:).call
 
     def initialize(user:, period:, day_types: nil)

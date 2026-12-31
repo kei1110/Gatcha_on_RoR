@@ -5,7 +5,7 @@ require "bigdecimal"
 module MonthlySummaries
   # 締め期間の数値を、打刻と会社カレンダーから計算する（SPEC §4.13/§5.2・4-3a 設計 §3.2）。勤怠と締めの行は書かない。
   # 保存は Aggregate、コンプライアンス判定の読み口は PeriodFigures。
-  # user の組織の with_tenant 内で使うこと。period は user の組織から作ること（AttendancePeriod は組織を公開せず、違っても検出できない）
+  # インスタンスを直接使うときは、user の組織の with_tenant 内で使うこと。period は user の組織から作ること（AttendancePeriod は組織を公開せず、違っても検出できない）
   class Calculate
     # 休日労働とみなす条件（4-3a 設計 D8）。
     # approved: 承認済みの休日出勤 かつ 法定休日（保存値・給与・時間外だけの判定） / calendar: 法定休日なら申請の有無によらない（合算の判定）
@@ -81,6 +81,9 @@ module MonthlySummaries
 
     # 窓は week_window（期初の週の、前の期の側を含む）
     def records
+      # 別の組織の文脈では勤怠が見えず、「0 時間」と区別できないため止める（§3.6）
+      raise ArgumentError, "社員の組織の with_tenant 内で使うこと" unless ActsAsTenant.current_tenant&.id == @user.organization_id
+
       @records ||= AttendanceRecord.counted_in_summary.where(user: @user, work_date: @period.week_window)
                                    .includes(:work_pattern).to_a
     end

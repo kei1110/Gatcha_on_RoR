@@ -13,8 +13,8 @@ RSpec.describe MonthlySummaries::PeriodFigures do
 
   def figures(**) = described_class.call(user:, period:, **)
 
-  def worked(day, actual:, legal_ot: [ actual - 8, 0 ].max, **attrs)
-    create(:attendance_record, :done, user:, work_date: Date.new(2026, 3, day), clock_in: Time.utc(2026, 3, day, 0),
+  def worked(day, month: 3, actual:, legal_ot: [ actual - 8, 0 ].max, **attrs)
+    create(:attendance_record, :done, user:, work_date: Date.new(2026, month, day), clock_in: Time.utc(2026, month, day, 0),
            actual_work_hours: actual, legal_overtime_hours: legal_ot, scheduled_overtime_hours: 0, deep_night_hours: 0,
            is_late: false, late_minutes: 0, is_early_leave: false, early_leave_minutes: 0, **attrs)
   end
@@ -45,6 +45,17 @@ RSpec.describe MonthlySummaries::PeriodFigures do
     (2..5).each { worked(_1, actual: 8) }
     expect(figures).to have_attributes(total_overtime_hours: 2, overtime_and_holiday_hours: 10)
     expect(figures.total_overtime_hours).to eq(MonthlySummaries::Aggregate.call(user:, period:).total_overtime_hours)
+  end
+
+  # 5/31（日・法定休日・申請なし）10h + 6/1〜6/5 各 8h = 50h。土曜の 6/6 は 6 月期
+  # 時間外だけ: 50 − 40 − 日次 2 = 8h が 6 月期に付く。合算: 5/31 は 5 月期の休日労働なので、6 月期は 0h
+  it "期をまたぐ週では、合算が時間外だけの値より小さくなることがある" do
+    create(:company_calendar, date: Date.new(2026, 5, 31), day_type: :legal_holiday)
+    worked(31, month: 5, actual: 10, is_holiday_work: false)
+    (1..5).each { worked(_1, month: 6, actual: 8) }
+    may, june = %w[2026-05 2026-06].map { described_class.call(user:, period: AttendancePeriod.new(organization: org, year_month: _1)) }
+    expect(june).to have_attributes(total_overtime_hours: 8, overtime_and_holiday_hours: 0)
+    expect(may).to have_attributes(total_overtime_hours: 2, overtime_and_holiday_hours: 10)
   end
 
   # 11h × 26 日 = 286h。286 − 177.142… = 108.857…。時間外は日次だけで 3 × 26 = 78h（社労士確認 #18）
@@ -80,15 +91,25 @@ RSpec.describe MonthlySummaries::PeriodFigures do
   describe "テナント" do
     it "テナントが未設定の文脈から呼んでも計算する" do
       worked(2, actual: 11)
-      ActsAsTenant.current_tenant = nil
-      expect(figures.total_overtime_hours).to eq(3)
+      default = ActsAsTenant.test_tenant
+      begin
+        ActsAsTenant.test_tenant = nil # 残すと、文脈なしのときの代わりに使われる
+        ActsAsTenant.with_tenant(nil) { expect(figures.total_overtime_hours).to eq(3) }
+      ensure
+        ActsAsTenant.test_tenant = default
+      end
+    end
+
+    it "別の組織の文脈から呼んでも、社員の組織の打刻から計算する" do
+      worked(2, actual: 11)
+      ActsAsTenant.with_tenant(create(:organization)) { expect(figures.total_overtime_hours).to eq(3) }
     end
 
     it "他社が同じ日に登録した法定休日の影響を受けない" do
       other = create(:organization)
       ActsAsTenant.with_tenant(other) { create(:company_calendar, organization: other, date: Date.new(2026, 3, 2), day_type: :legal_holiday) }
       worked(2, actual: 10)
-      expect(figures).to have_attributes(total_overtime_hours: 2, overtime_and_holiday_hours: 2)
+      ActsAsTenant.with_tenant(other) { expect(figures).to have_attributes(total_overtime_hours: 2, overtime_and_holiday_hours: 2) }
     end
   end
 end

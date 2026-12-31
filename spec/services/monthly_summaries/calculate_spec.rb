@@ -61,6 +61,24 @@ RSpec.describe MonthlySummaries::Calculate do
     end
   end
 
+  describe "別の組織の文脈" do
+    let(:other) { create(:organization) }
+
+    before { worked(2, actual: 11, legal_ot: 3) }
+
+    it "クラスメソッドは、社員の組織の打刻から計算する" do
+      ActsAsTenant.with_tenant(other) do
+        expect(described_class.call(user:, period:)).to include(total_work_hours: 11, total_overtime_hours: 3)
+        expect(described_class.overtime_hours(user:, period:)).to eq(3)
+      end
+    end
+
+    it "インスタンスを直接使うと、0 時間を返さずに止まる" do
+      calculate = described_class.new(user:, period:)
+      ActsAsTenant.with_tenant(other) { expect { calculate.total_overtime_hours }.to raise_error(ArgumentError, /with_tenant/) }
+    end
+  end
+
   describe "holiday_basis" do
     before { create(:company_calendar, date: Date.new(2026, 3, 1), day_type: :legal_holiday) }
 
