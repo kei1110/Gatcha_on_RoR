@@ -40,6 +40,16 @@
       </ul>
     </div>
   <% end %>
+  <% if @previous_gapped.any? %>
+    <div id="previous-gap-summaries" class="mt-4 rounded border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-800">
+      次の社員は、前の期の末尾に、出勤したのに集計に入っていない日があります。期をまたぐ週の時間外が足りず、CSV の総残業（60 時間を超える分を含む）が少ない可能性があります（締めたときにその日が入っていれば、すでに含まれています）。理由と直し方は、それぞれの締めの詳細に出ます:
+      <ul class="mt-1 list-disc space-y-1 pl-5">
+        <% @previous_gapped.each do |s| %>
+          <li><%= link_to "#{s.user.employee_code} #{s.user.name}", monthly_attendance_summary_path(s), class: "underline" %>（<%= @previous_gap_dates[s.id].join("、") %>）</li>
+        <% end %>
+      </ul>
+    </div>
+  <% end %>
   <div class="mt-6 flex flex-wrap items-center gap-4">
     <%= link_to "このまま CSV をダウンロード", summary_csv_monthly_attendance_summaries_path(year_month: @year_month, confirmed: @confirmation), data: { turbo: false }, class: "rounded border border-gray-300 px-4 py-2 text-gray-700 hover:bg-gray-100" %>
     <%= link_to "月次締めへ戻る", monthly_attendance_summaries_path, class: "text-blue-600 hover:underline" %>

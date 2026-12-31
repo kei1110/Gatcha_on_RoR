@@ -8,7 +8,9 @@ class MonthlyAttendanceSummariesController < ApplicationController
     authorize MonthlyAttendanceSummary
     @summaries = policy_scope(MonthlyAttendanceSummary).includes(:user, organization: :organization_setting).order(year_month: :desc, user_id: :asc)
     @unsettled_ids = unsettled(@summaries, previous_rows: @summaries).to_set(&:id)
-    @uncounted_dates = uncounted_dates(@summaries.select(&:closed?))
+    closed = @summaries.select(&:closed?)
+    @uncounted_dates = uncounted_dates(closed)
+    @previous_gaps = MonthlySummaries::PreviousPeriodGaps.call(summaries: closed)
   end
 
   def show
@@ -19,6 +21,7 @@ class MonthlyAttendanceSummariesController < ApplicationController
     @outdated = @current_overtime_hours.present? && @current_overtime_hours != @summary.total_overtime_hours
     @previous = policy_scope(MonthlyAttendanceSummary).find_by(user_id: @summary.user_id, year_month: @period.prev.label)
     @uncounted = @summary.user.attendance_records.uncounted.where(work_date: @period.range).order(:work_date).to_a
+    @previous_gaps = previous_gaps(@summary)
     @open_record = MonthlySummaries::Submit.open_record(user: @summary.user, period: @period)
     # 差戻し中は、提出できない上長にも見せる。まだ退勤を打てる日は、提出する人には下の案内で別に示す
     @uncounted -= [ @open_record ] if @summary.deferred? && policy(@summary).submit?
@@ -50,8 +53,10 @@ class MonthlyAttendanceSummariesController < ApplicationController
     MonthlySummaries::Finalize.call(summary: @summary)
     redirect_to monthly_attendance_summary_path(@summary), status: :see_other, notice: "締めを確定しました"
   rescue MonthlySummaries::Finalize::OutdatedError
+    # 前の期に漏れがあるときに差し戻して再提出すると、正しい時間外まで消える
+    guidance = previous_gaps(@summary).any? ? "前の期に集計に入っていない日があるため、差し戻す前に、下の案内を確かめてください" : "差し戻して、再提出を受けてから確定してください"
     redirect_to monthly_attendance_summary_path(@summary), status: :see_other,
-                alert: "総残業が現在の記録と一致しないため、確定できません。差し戻して、再提出を受けてから確定してください"
+                alert: "総残業が現在の記録と一致しないため、確定できません。#{guidance}"
   rescue AASM::InvalidTransition
     redirect_to monthly_attendance_summary_path(@summary), status: :see_other, alert: "この締めは確定できません"
   end
@@ -114,10 +119,14 @@ class MonthlyAttendanceSummariesController < ApplicationController
     # ほかの枠と重なっても示す（別の理由で、直し方も違う）
     @uncounted_dates = uncounted_dates(summaries)
     @uncounted = summaries.select { @uncounted_dates.key?(_1.id) }
-    flagged = [ @deferred, @outdated, @unsettled ].map { |rows| rows.map(&:id) } + [ @uncounted_dates.to_a ]
+    @previous_gap_dates = MonthlySummaries::PreviousPeriodGaps.call(summaries:).transform_values { |records| records.map(&:work_date) }
+    @previous_gapped = summaries.select { @previous_gap_dates.key?(_1.id) }
+    flagged = [ @deferred, @outdated, @unsettled ].map { |rows| rows.map(&:id) } + [ @uncounted_dates.to_a, @previous_gap_dates.to_a ]
     @confirmation = Digest::SHA256.hexdigest(flagged.to_json)
     flagged.all?(&:empty?) || params[:confirmed] == @confirmation
   end
+
+  def previous_gaps(summary) = MonthlySummaries::PreviousPeriodGaps.call(summaries: [ summary ]).fetch(summary.id, [])
 
   # 前の期が締まっていないため、値が変わり得る行
   def unsettled(summaries, previous_rows:)
