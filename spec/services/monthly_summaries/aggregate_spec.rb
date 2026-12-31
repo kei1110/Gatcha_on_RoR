@@ -10,14 +10,14 @@ RSpec.describe MonthlySummaries::Aggregate do
   def period(year_month) = AttendancePeriod.new(organization: org, year_month:)
 
   # 計算済み（clocked_out）の出勤日を 1 件作る helper。calc 8 列を明示。
-  def worked(date, actual:, legal_ot: 0, deep_night: 0, late: false, early: false, holiday_work: false, status: :clocked_out)
+  def worked(date, actual:, legal_ot: 0, deep_night: 0, late: false, early: false, holiday_work: false, status: :clocked_out, **attrs)
     create(:attendance_record, user:, work_date: date, status:,
            clock_in: Time.utc(date.year, date.month, date.day, 0),
            clock_out: Time.utc(date.year, date.month, date.day, 9),
            is_holiday_work: holiday_work,
            actual_work_hours: actual, legal_overtime_hours: legal_ot, scheduled_overtime_hours: 0,
            deep_night_hours: deep_night, is_late: late, late_minutes: 0,
-           is_early_leave: early, early_leave_minutes: 0)
+           is_early_leave: early, early_leave_minutes: 0, **attrs)
   end
 
   describe "締め期間（closing_day≠31）" do
@@ -169,6 +169,32 @@ RSpec.describe MonthlySummaries::Aggregate do
       (29..31).each { |d| worked(Date.new(2026, 3, d), actual: 14, legal_ot: 0) }
       summary = described_class.call(user:, period: period("2026-03"))
       expect(summary.total_overtime_hours).to eq(0)
+    end
+  end
+
+  # 期待値はどれも 0。週 40h から除く条件が 1 つでも抜けると正の値になる
+  describe "週 40h に数えない日（保存する値で確かめる）" do
+    it "フレックスの勤務は、週 48h でも週次の時間外にしない" do
+      org.setting.update!(closing_day: 31)
+      flex = create(:work_pattern, flextime: true, core_time_start: "10:00", core_time_end: "15:00")
+      (2..7).each { |d| worked(Date.new(2026, 3, d), actual: 8, work_pattern: flex) }
+      expect(described_class.call(user:, period: period("2026-03")).total_overtime_hours).to eq(0)
+    end
+
+    it "承認済みの法定休日労働 10h は、平日 35h の週に足さない" do
+      org.setting.update!(closing_day: 31)
+      create(:company_calendar, date: Date.new(2026, 3, 1), day_type: :legal_holiday)
+      worked(Date.new(2026, 3, 1), actual: 10, legal_ot: 2, holiday_work: true)
+      (2..6).each { |d| worked(Date.new(2026, 3, d), actual: 7) }
+      expect(described_class.call(user:, period: period("2026-03")).total_overtime_hours).to eq(0)
+    end
+
+    it "前の期の末尾（期の外・期初の週の中）にある法定休日労働も足さない" do
+      org.setting.update!(closing_day: 25)
+      create(:company_calendar, date: Date.new(2026, 2, 22), day_type: :legal_holiday)
+      worked(Date.new(2026, 2, 22), actual: 10, legal_ot: 2, holiday_work: true)
+      (23..27).each { |d| worked(Date.new(2026, 2, d), actual: 7) }
+      expect(described_class.call(user:, period: period("2026-03")).total_overtime_hours).to eq(0)
     end
   end
 
