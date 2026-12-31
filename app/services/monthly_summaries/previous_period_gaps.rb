@@ -52,7 +52,7 @@ module MonthlySummaries
       return {} if user_ids.empty?
 
       scope = AttendanceRecord.where(user_id: user_ids, work_date: weeks.map { first_week(_1) })
-      scope.merge(AttendanceRecord.uncounted).or(scope.where(status: Aggregate::WORKED_STATUSES).calculated)
+      scope.merge(AttendanceRecord.uncounted).or(scope.counted_in_summary)
            .includes(:work_pattern).order(:work_date).group_by(&:user_id)
     end
 

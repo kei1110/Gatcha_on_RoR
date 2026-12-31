@@ -8,9 +8,6 @@ module MonthlySummaries
   # 集計の期間は締め期間（AttendancePeriod・closing_day 基準）。判定（§8 コンプラ）はしない＝素材保存のみ。
   # 無条件上書き（F1）: status は見ない純関数。submitted/finalized を上書きしないゲートは呼び出し側責務（3-2/4-2）。
   class Aggregate
-    # AR 由来集計の母数（D10）。on_leave（#104 stale 含む）は除外。
-    WORKED_STATUSES = %i[working clocked_out morning_half afternoon_half].freeze
-
     def self.call(user:, period:, day_types: nil) = new(user:, period:, day_types:).call
 
     # 現在の勤怠から数えた時間外（60h 超はここから決まる）。保存しない — 締めた行との照合に使う
@@ -77,8 +74,8 @@ module MonthlySummaries
     # 母数に乗ると「出勤日 +1・時間 0」の水増しが永久サマリへ焼き付く。未計算の除外はこのスコープ経由が不変条件。
     def worked_records
       @worked_records ||= AttendanceRecord
-        .where(user: @user, work_date: @period.week_window, status: WORKED_STATUSES)
-        .calculated
+        .counted_in_summary
+        .where(user: @user, work_date: @period.week_window)
         .includes(:work_pattern).to_a
     end
 
