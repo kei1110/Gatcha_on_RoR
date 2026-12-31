@@ -65,7 +65,7 @@ module MonthlySummaries
     end
 
     def day(record)
-      day = Aggregate.weekly_day(record, @day_types)
+      day = Calculate.weekly_day(record, @day_types)
       uncounted?(record) ? day.merge(actual_hours: ASSUMED_HOURS) : day
     end
 

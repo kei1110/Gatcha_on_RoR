@@ -55,7 +55,7 @@ class MonthlyAttendanceSummary < ApplicationRecord
     closed? && previous.present? && !previous.closed? && period.week_window.first < period.range.first
   end
 
-  def current_overtime_hours = MonthlySummaries::Aggregate.overtime_hours(user:, period:)
+  def current_overtime_hours = MonthlySummaries::Calculate.overtime_hours(user:, period:)
 
   private
 
