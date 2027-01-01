@@ -140,11 +140,33 @@ RSpec.describe "夜勤の退勤忘れの検知", type: :service do
       end
     end
 
-    it "上長のいない人には、人事への依頼だけを示す" do
-      user.update!(manager: nil)
-      close(:submitted)
-      run("08-02")
-      expect(notices.last.body).to include("人事に差戻しを依頼してください").and(satisfy { _1.exclude?("上長") })
+    context "上長が未設定" do
+      before { user.update!(manager: nil) }
+
+      it "提出の前なら、先に上長の設定を頼むよう示す" do
+        summary = close(:aggregating)
+        message = "2026-07-31 の退勤打刻が記録されていません。" \
+                  "上長が未設定のため、打刻変更を申請できません。人事に上長の設定を依頼してください。" \
+                  "設定されたら、実際に退勤した時刻での打刻変更を、2026-07 の締めを提出する前に申請してください。" \
+                  "提出したあとは申請できないので、そのときは人事に差戻しを依頼してください。"
+        expect(run("08-02")).to eq(1)
+        expect(notices.last.body).to eq(message)
+        summary.update!(status: :deferred, deferral_reason: "修正")
+        expect(run("08-02")).to eq(1)
+        expect(notices.last.body).to eq(message)
+      end
+
+      %i[submitted finalized].each do |status|
+        it "#{status} なら、上長の設定と差戻しの両方を人事に頼むよう示す" do
+          close(status)
+          expect(run("08-02")).to eq(1)
+          expect(notices.last.body).to eq(
+            "2026-07-31 の退勤打刻が記録されていません。" \
+            "2026-07 の締めを提出したあとで、上長も未設定のため、いまは打刻変更を申請できません。人事に上長の設定と差戻しを依頼してください。" \
+            "どちらも済んだら、実際に退勤した時刻で打刻変更を申請し、承認されてから再提出してください。"
+          )
+        end
+      end
     end
 
     it "勤務日の月ではなく、勤務日が属する期を示す" do
@@ -169,6 +191,13 @@ RSpec.describe "夜勤の退勤忘れの検知", type: :service do
         expect([ run("07-02"), run("07-03") ]).to eq([ 1, 0 ])
         expect(notices.last.body).to eq("2026-07-01 の退勤打刻が記録されていません。退勤時刻の打刻変更申請をご確認ください。")
       end
+    end
+
+    it "日勤は、上長が未設定でも、これまでの文のまま知らせる" do
+      user.update!(manager: nil)
+      create(:attendance_record, user:, work_date: "2026-07-01", clock_in: jst("07-01 09:00"), work_pattern: create(:work_pattern))
+      expect(run("07-02")).to eq(1)
+      expect(notices.last.body).to eq("2026-07-01 の退勤打刻が記録されていません。退勤時刻の打刻変更申請をご確認ください。")
     end
 
     it "日勤は、退勤時刻を申請中でも、これまでどおり知らせる" do

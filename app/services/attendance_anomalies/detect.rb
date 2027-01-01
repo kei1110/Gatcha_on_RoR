@@ -167,14 +167,28 @@ module AttendanceAnomalies
 
     def night_shift_guidance(record)
       user = record.user
-      approver = user.manager_id ? "上長か人事" : "人事"
       label = AttendancePeriod.containing(organization: @org, date: record.work_date).label
-      if MonthlySummaries::ClosingLock.locked?(user:, dates: [ record.work_date ])
-        "#{label} の締めを提出したあとのため、いまは打刻変更を申請できません。#{approver}に差戻しを依頼してください。" \
+      locked = MonthlySummaries::ClosingLock.locked?(user:, dates: [ record.work_date ])
+      return unset_manager_guidance(label, locked) if user.manager_id.nil?
+
+      if locked
+        "#{label} の締めを提出したあとのため、いまは打刻変更を申請できません。上長か人事に差戻しを依頼してください。" \
           "差し戻されたら、実際に退勤した時刻で打刻変更を申請し、承認されてから再提出してください。"
       else
         "実際に退勤した時刻での打刻変更を、#{label} の締めを提出する前に申請してください。" \
-          "提出したあとは申請できないので、そのときは#{approver}に差戻しを依頼してください。"
+          "提出したあとは申請できないので、そのときは上長か人事に差戻しを依頼してください。"
+      end
+    end
+
+    # 上長が未設定なら承認経路を決められず、申請できない（§7.2）。締めの状態によらず、先に上長の設定を頼んでもらう
+    def unset_manager_guidance(label, locked)
+      if locked
+        "#{label} の締めを提出したあとで、上長も未設定のため、いまは打刻変更を申請できません。人事に上長の設定と差戻しを依頼してください。" \
+          "どちらも済んだら、実際に退勤した時刻で打刻変更を申請し、承認されてから再提出してください。"
+      else
+        "上長が未設定のため、打刻変更を申請できません。人事に上長の設定を依頼してください。" \
+          "設定されたら、実際に退勤した時刻での打刻変更を、#{label} の締めを提出する前に申請してください。" \
+          "提出したあとは申請できないので、そのときは人事に差戻しを依頼してください。"
       end
     end
 
