@@ -27,6 +27,7 @@ class MonthlyAttendanceSummariesController < ApplicationController
     @late_early_days_listed = current_user.hr_admin? && @backfilled_dates.any? &&
                               %i[undecided waived].any? { Clockings::SettleLateEarly.public_send(_1, @summary.user).exists? }
     @previous_backfilled_dates = @backfilled_dates.reject { @period.range.cover?(_1) }
+    @retiree_notes = retiree_notes([ @summary ], @period).fetch(@summary, [])
     @open_record = MonthlySummaries::Submit.open_record(user: @summary.user, period: @period)
     # 差戻し中は、提出できない上長にも見せる。まだ退勤を打てる日は、提出する人には下の案内で別に示す
     @uncounted -= [ @open_record ] if @summary.deferred? && policy(@summary).submit?
@@ -135,6 +136,8 @@ class MonthlyAttendanceSummariesController < ApplicationController
     current_tenant.setting
     # 前の期を先に読む。間に前の期が再提出されても、「前の期が未提出」か「印あり」のどちらかで見つかる
     previous_rows = policy_scope(MonthlyAttendanceSummary).where(year_month: previous_period.label).to_a
+    # 締めた行より先に読む。間に提出されても、どちらかで見つかる（集計中へ戻る遷移はない）
+    unsubmitted = unsubmitted_retirees(period)
     # 集計中の行は値が未計算（0）ゆえ給与用 CSV に出さない（日次バッチが全員分を作る・§13.4）
     summaries = policy_scope(MonthlyAttendanceSummary).where.not(status: :aggregating)
                   .where(year_month: period.label).includes(:user, organization: :organization_setting).order(:user_id).to_a
@@ -145,14 +148,15 @@ class MonthlyAttendanceSummariesController < ApplicationController
     backfilled = MonthlySummaries::BackfilledRows.call(summaries:, previous_rows:)
     @backfilled = backfilled.values
     @plain = summaries.reject { backfilled.key?(_1.id) }
+    @retirees = retiree_notes(summaries + unsubmitted.reject { |row| summaries.any? { _1.id == row.id } }, period)
     flag_rows(previous_rows)
     true
   end
 
-  # [対象の期, 前の期]。書式が不正か、前の期を表せない（0000-01）なら nil
+  # [対象の期, 前の期, 次の期]。書式が不正か、前後の期を表せない（0000-01・9999-12）なら nil
   def csv_periods
     period = AttendancePeriod.new(organization: current_tenant, year_month: params[:year_month].to_s)
-    [ period, period.prev ]
+    [ period, period.prev, period.next ]
   rescue ArgumentError
     nil
   end
@@ -168,7 +172,7 @@ class MonthlyAttendanceSummariesController < ApplicationController
     @uncounted = @plain.select { @uncounted_dates.key?(_1.id) }
     @previous_gapped = @plain.select { @previous_gap_dates.key?(_1.id) }
     flagged = [ @deferred, @outdated, @unsettled ].map { |rows| rows.map(&:id) } +
-              [ @uncounted_dates.to_a, @previous_gap_dates.to_a, @backfilled.map(&:fingerprint) ]
+              [ @uncounted_dates.to_a, @previous_gap_dates.to_a, @backfilled.map(&:fingerprint), @retirees.map { |s, notes| [ s.id, notes ] } ]
     @nothing_to_confirm = flagged.all?(&:empty?)
     @confirmation = Digest::SHA256.hexdigest(flagged.to_json)
   end
@@ -182,6 +186,19 @@ class MonthlyAttendanceSummariesController < ApplicationController
 
   def stream_summary_csv(summaries)
     stream_csv(MonthlySummaries::Csv::SummaryExporter.call(summaries:), "monthly_summary_#{@year_month}.csv")
+  end
+
+  # 退職した社員に添える注意。{ 締め => [文] }・該当のない締めは含まない。summaries は policy_scope で絞った行を渡すこと
+  def retiree_notes(summaries, period)
+    following_rows = policy_scope(MonthlyAttendanceSummary).where(year_month: period.next.label, user_id: summaries.reject { _1.user.active? }.map(&:user_id)).to_a
+    carryovers = MonthlySummaries::RetireeCarryovers.call(summaries:, following_rows:)
+    summaries.index_with { helpers.retiree_notes(_1, carryovers.fetch(_1.id, [])) }.reject { |_, notes| notes.empty? }
+  end
+
+  # 未提出の締めは CSV に出ない。退職した人は本人が提出できず、行がないことにも気づきにくいので、締め日をまたぐ週の時間外があれば示す
+  def unsubmitted_retirees(period)
+    policy_scope(MonthlyAttendanceSummary).aggregating.where(year_month: period.label, user_id: User.where(active: false).select(:id))
+      .includes(:user, organization: :organization_setting).order(:user_id).to_a
   end
 
   def previous_gaps(summary) = MonthlySummaries::PreviousPeriodGaps.call(summaries: [ summary ]).fetch(summary.id, [])

@@ -50,6 +50,16 @@
       </ul>
     </div>
   <% end %>
+  <% if @retirees.any? %>
+    <div id="retiree-summaries" class="mt-4 rounded border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-800">
+      次の社員は退職しています。支払いの漏れや重なりがないかを確かめてください:
+      <ul class="mt-1 list-disc space-y-2 pl-5">
+        <% @retirees.each do |s, notes| %>
+          <li><%= link_to "#{s.user.employee_code} #{s.user.name}", monthly_attendance_summary_path(s), class: "underline" %><%= render "retiree_notes", notes: %></li>
+        <% end %>
+      </ul>
+    </div>
+  <% end %>
   <% can_select = policy(MonthlyAttendanceSummary).backfilled_summary_csv? %>
   <% if @backfilled.any? %>
     <%= render "backfilled_rows", rows: @backfilled, can_select:, previous_gap_dates: @previous_gap_dates, uncounted_dates: @uncounted_dates %>

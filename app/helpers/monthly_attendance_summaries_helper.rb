@@ -6,6 +6,9 @@ module MonthlyAttendanceSummariesHelper
 
   PREVIOUS_ROW_MISSING = "前の期の締めがないため、上の日の労働時間は CSV に出ません。支払いが済んでいなければ、人事が給与計算へ直接入れてください"
 
+  # 週 40h を超えた時間は、働いた日の期の総労働にも入っている。片方だけを見ると、基本の賃金の二重払いか割増の漏れになる
+  PAYMENT_CHECK = "基本の賃金と割増のそれぞれについて、支払いが済んでいるかを確かめてください"
+
   # 集計に入らない日（AttendanceRecord.uncounted）の理由と直し方。見る人にできない操作は案内しない。
   # summary はその日が属する期の締め（行がなければ nil）。次の期の画面にも出すので、どの期の操作かを月で示す
   def uncounted_note(record, summary)
@@ -58,7 +61,67 @@ module MonthlyAttendanceSummariesHelper
     "#{dates.join("、")} は前の期（#{previous}）の日です。この期に入るのは、週 40 時間を超えた分だけです。その日の労働時間は #{previous} の締めの行に入ります（締めがなければ CSV に出ません）"
   end
 
+  # 退職した社員の締めに添える注意（MonthlySummaries::RetireeCarryovers）。月次 CSV の確認の指紋にもこの文を使う。
+  # 支払い済みかどうかは分からないので、金額の補い方は示さない
+  def retiree_notes(summary, carryovers)
+    [ ("この締めは未提出のため、人事が代理で提出するまで、この社員の #{summary.year_month} の行は月次 CSV に出ません" if summary.aggregating? && carryovers.any?) ].compact +
+      carryovers.flat_map { carryover_notes(_1, summary.user) } +
+      [ ("所定出勤日数には、退職後の日も含まれることがあります。所定と出勤の日数の差だけで、控除や支給を決めないでください" if summary.retired_without_work?) ].compact
+  end
+
   private
+
+  def carryover_notes(carryover, user)
+    [
+      carryover.outgoing? ? outgoing_hours(carryover) : incoming_hours(carryover),
+      ("後から計算に入れた日があるため、#{carryover.to.label} の月次 CSV には、人事が選んだときだけこの社員の行が入ります" if carryover.outgoing? && carryover.backfilled? && !carryover_lost?(carryover)),
+      "この週の労働時間は、#{carryover.worked_labels.join(" と ")} の総労働にも数えます",
+      ("承認済みの休日出勤申請がない、法定休日の出勤（#{carryover.unapproved_holidays.join("、")}）を含みます。休日労働として支払うときは、同じ時間を重ねて数えないでください" if carryover.unapproved_holidays.any?),
+      *carryover_payment(carryover, user)
+    ].compact
+  end
+
+  def carryover_week(carryover) = carryover.week.minmax.map { _1.strftime("%-m/%-d") }.join("〜")
+
+  def outgoing_hours(carryover)
+    to = carryover.to.label
+    hours = "#{carryover_week(carryover)} の週の、週 40 時間を超えた #{carryover.hours} 時間（現在の記録による値）は、"
+    proxy = "人事が #{carryover.to.submittable_from} 以降に代理で提出すると、#{to} の月次 CSV に出ます"
+    if carryover.following.nil?
+      hours + (carryover_lost?(carryover) ? "#{to} の締めがないため、CSV の総残業に出ません" : "#{to} の締めに入る予定です。#{proxy}")
+    elsif carryover.following.aggregating? then "#{hours}#{to} の締めに入ります。#{proxy}"
+    elsif carryover.following.deferred? then "#{hours}#{to} の締めに付きます。#{to} は差戻し中のため、再提出するまで、CSV には差し戻す前の値が出ます"
+    else "#{hours}#{to} の締めに付きます。締めたあとで記録が変わっていれば、#{to} の CSV に入っている時間とは違うことがあります"
+    end
+  end
+
+  def incoming_hours(carryover)
+    hours = "前の期（#{carryover.from.label}）から続く週（#{carryover_week(carryover)}）の、週 40 時間を超えた #{carryover.hours} 時間（現在の記録による値）"
+    row = carryover.following
+    if row.aggregating? then "#{hours}が、この期に付きます"
+    elsif row.deferred? then "#{hours}が、この期に付きます。差戻し中のため、再提出するまで、月次 CSV には差し戻す前の値が出ます"
+    elsif row.recalculation_needed? then "#{hours}が、この期に付きます。締めた値は現在の記録と一致していないことがあるので、締めの総残業と見比べてください"
+    else "#{hours}が、この期の総残業に付きます。締めたあとで記録が変わっていれば、月次 CSV に入っている時間とは違うことがあります"
+    end
+  end
+
+  def carryover_payment(carryover, user)
+    if user.exempt_from_overtime
+      [ "管理監督者として登録されています。管理監督者にあたる人には、時間外と休日の割増の規定は適用されません（深夜の割増は必要です）。この時間を支払うかは、社内の扱いを確かめてください" ]
+    elsif !carryover.outgoing?
+      [ "退職のときなどに支払い済みの分があれば、月次 CSV の値で支払うと二重になります。#{PAYMENT_CHECK}" ]
+    else
+      to = carryover.to.label
+      [ "退職した人の賃金は、本人などの権利者から請求があれば、7 日以内に支払う定めがあります（労基法 23 条 1 項）。請求がないときの支払日も、社内の定めを確かめてください",
+        if carryover_lost?(carryover) then "#{PAYMENT_CHECK}。済んでいない分があれば、人事が給与計算へ直接入れてください"
+        elsif carryover.following.nil? || carryover.following.aggregating? then "#{PAYMENT_CHECK}。先に支払うときは、#{to} の CSV で重ねて支払わないよう、給与の記録に残してください"
+        else "#{to} の分として支払い済みのことがあります。#{PAYMENT_CHECK}。済んでいない分を先に支払うときは、重ねて支払わないよう、給与の記録に残してください"
+        end ]
+    end
+  end
+
+  # 次の期の締めの行がなく、もう作られない（Clockings::BackfillPattern と同じ判定。締め日の翌日のうちは、まだ作られることがある）
+  def carryover_lost?(carryover) = carryover.following.nil? && ActsAsTenant.current_tenant.today > carryover.to.submittable_from
 
   def blocked_row_note(row, previous_gaps)
     case row.blocked_reason

@@ -37,6 +37,13 @@
     </div>
   <% end %>
 
+  <% if @retiree_notes.any? %>
+    <div id="retiree-notes" class="mt-4 rounded border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-800">
+      <p>退職した社員です。</p>
+      <%= render "retiree_notes", notes: @retiree_notes %>
+    </div>
+  <% end %>
+
   <% if @summary.aggregating? %>
     <p class="mt-4 text-gray-600">集計値は提出時に集計します。提出前の打刻は日別明細 CSV で確認できます。</p>
   <% else %>
@@ -60,7 +67,7 @@
       <p class="mt-6 text-gray-600">承認手続き中・申請中の申請があるため提出できません:</p>
       <ul class="mt-1 list-disc space-y-1 pl-5">
         <% @pending.started.each do |r| %><li>承認進行中: <%= r.class.model_name.human %> #<%= r.id %></li><% end %>
-        <% @pending.not_started.each do |r| %><li><%= @open_record ? "申請中" : "申請中（キャンセルで提出可）" %>: <%= r.class.model_name.human %> #<%= r.id %></li><% end %>
+        <% @pending.not_started.each do |r| %><li><%= if !@summary.user.active? then "申請中（退職した社員の申請は、承認者が承認か却下をすると提出できます）" elsif @open_record then "申請中" else "申請中（キャンセルで提出可）" end %>: <%= r.class.model_name.human %> #<%= r.id %></li><% end %>
       </ul>
       <% if @open_record && @pending.clock_change_for?(@open_record) %>
         <p class="mt-3 text-gray-600">承認を待つ間、<%= @open_record.work_date %> の勤務の「退勤」は押さないでください。押すと承認できなくなります。まだ勤務中なら、<%= "本人が" unless @summary.user == current_user %>申請を取り消し、終わったときに退勤を打刻してください</p>
