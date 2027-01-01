@@ -16,42 +16,34 @@
   <% end %>
 
   <% if @listed.any? %>
-    <div class="mt-6 overflow-x-auto">
-      <table class="w-full min-w-[40rem] text-sm">
-        <thead>
-          <tr class="text-left text-gray-500"><th class="p-2">社員</th><th class="p-2">判定</th><th class="p-2">確かめること</th></tr>
-        </thead>
-        <tbody>
-          <% @listed.each do |row| %>
-            <tr class="border-t border-gray-200 align-top">
-              <td class="whitespace-nowrap p-2"><%= row.user.employee_code %><br><%= row.user.name %><%= "（退職）" unless row.user.active? %></td>
-              <td class="w-1/2 p-2">
-                <ul class="space-y-2">
-                  <% row.verdicts.reject { _1.status == :within }.each do |verdict| %>
-                    <li>
-                      <span class="<%= verdict.exceeded? ? "bg-red-100 text-red-800" : "bg-yellow-100 text-yellow-800" %> inline-block rounded px-2 py-0.5 text-xs font-bold"><%= overtime_limit_label(verdict) %></span>
-                      <span class="font-bold"><%= OvertimeLimitsHelper::OVERTIME_LIMIT_NAMES.fetch(verdict.kind) %></span>
-                      <span class="whitespace-nowrap"><%= overtime_limit_value(verdict) %></span>
-                      <span class="whitespace-nowrap text-gray-500">（休憩を引かない値 <%= overtime_limit_value(verdict, verdict.without_break) %>）</span>
-                      <% if verdict.exceeded? %>
-                        <div class="text-gray-600"><%= OvertimeLimitsHelper::OVERTIME_LIMIT_EXCEEDED.fetch(verdict.kind).last %></div>
-                      <% elsif verdict.needs_review? %>
-                        <div class="text-gray-600">理由: <%= verdict.reasons.map { OvertimeLimitsHelper::OVERTIME_LIMIT_REASONS.fetch(_1) }.join("・") %></div>
-                      <% end %>
-                    </li>
-                  <% end %>
-                </ul>
-              </td>
-              <td class="p-2">
-                <ul class="list-disc space-y-1 pl-4">
-                  <% overtime_limit_notes(row, @summaries).each do |note| %><li><%= note %></li><% end %>
-                </ul>
-              </td>
-            </tr>
+    <ul id="overtime-limit-rows" class="mt-6 divide-y divide-gray-200 border-y border-gray-200 text-sm">
+      <% @listed.each do |row| %>
+        <li class="grid gap-3 py-4 md:grid-cols-[9rem_1fr_1fr]">
+          <h2 class="font-bold md:font-normal"><%= row.user.employee_code %> <br class="hidden md:inline"><%= row.user.name %><%= "（退職）" unless row.user.active? %></h2>
+          <ul class="space-y-2">
+            <% row.verdicts.reject { _1.status == :within }.each do |verdict| %>
+              <li>
+                <span class="<%= verdict.exceeded? ? "bg-red-100 text-red-800" : "bg-yellow-100 text-yellow-800" %> inline-block rounded px-2 py-0.5 text-xs font-bold"><%= overtime_limit_label(verdict) %></span>
+                <span class="font-bold"><%= OvertimeLimitsHelper::OVERTIME_LIMIT_NAMES.fetch(verdict.kind) %></span>
+                <span class="whitespace-nowrap"><%= overtime_limit_value(verdict) %></span>
+                <span class="text-gray-500">（休憩を引かない値 <%= overtime_limit_value(verdict, verdict.without_break) %>）</span>
+                <% if verdict.exceeded? %>
+                  <div class="text-gray-600"><%= OvertimeLimitsHelper::OVERTIME_LIMIT_EXCEEDED.fetch(verdict.kind).last %></div>
+                <% end %>
+              </li>
+            <% end %>
+          </ul>
+          <% if (notes = overtime_limit_notes(row, @summaries)).any? %>
+            <div>
+              <h3 class="text-gray-500">確かめること</h3>
+              <ul class="mt-1 list-disc space-y-1 pl-4">
+                <% notes.each do |note| %><li><%= note %></li><% end %>
+              </ul>
+            </div>
           <% end %>
-        </tbody>
-      </table>
-    </div>
+        </li>
+      <% end %>
+    </ul>
   <% else %>
     <p class="mt-6 rounded border border-gray-300 p-4 text-sm">上限を超えた人と、確かめる必要のある人はいません。</p>
   <% end %>

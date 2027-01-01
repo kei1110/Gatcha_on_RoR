@@ -99,6 +99,7 @@ RSpec.describe MonthlySummaries::PeriodFigures do
 
   describe "テナント" do
     it "文脈がなければ NoTenantSet" do
+      [ user, period.range ] # 文脈のない中で作ると、そちらで先に落ちる
       default = ActsAsTenant.test_tenant
       ActsAsTenant.test_tenant = nil # 残すと、文脈なしのときの代わりに使われる
       ActsAsTenant.with_tenant(nil) do

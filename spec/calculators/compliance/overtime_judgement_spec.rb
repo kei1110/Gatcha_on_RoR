@@ -76,6 +76,9 @@ RSpec.describe Compliance::OvertimeJudgement do
       # 2 か月は休憩を引かない値だけが超え、3 か月は集計に入った値で超える
       verdict = judge(figure(100), figure(70, without_break: 90), figure(79, without_break: 90))[:average_80]
       expect(verdict).to have_attributes(status: :exceeded, counted: 83)
+      # 平均の大きさより、結果の重さを先に見る
+      light = figure(70, without_break: 85)
+      expect(judge(figure(0, unknown: true), light, light)[:average_80]).to have_attributes(status: :needs_review)
     end
   end
 

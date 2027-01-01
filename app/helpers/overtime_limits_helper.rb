@@ -17,9 +17,6 @@ module OvertimeLimitsHelper
     monthly_60: [ "対象", "60 時間を超えた分は 50% 以上の割増の対象です" ]
   }.freeze
 
-  OVERTIME_LIMIT_REASONS = { uncounted: "集計に入っていない日がある", next_week: "期末の週の時間が翌期に付いている",
-                             mixed: "通常とフレックスが期の途中で変わっている" }.freeze
-
   def overtime_limit_label(verdict)
     { exceeded: OVERTIME_LIMIT_EXCEEDED.fetch(verdict.kind).first, needs_review: "要確認", break_only: "要確認（休憩）" }.fetch(verdict.status)
   end
@@ -34,7 +31,7 @@ module OvertimeLimitsHelper
 
   def limit_hours(hours) = "#{number_with_precision(hours, precision: 2)} 時間"
 
-  # 判定の値と並べて示すこと（確かめる日や、値に含まれる時間）。同じ文は 1 つにまとめる
+  # 判定の値と並べて示すこと（確かめる日や、値に含まれる時間）。「要確認」の理由（Verdict#reasons）は、必ずこのどれかで説明する
   def overtime_limit_notes(row, summaries)
     [
       *row.verdicts.select(&:needs_review?).flat_map(&:figures).uniq.flat_map(&:uncounted).uniq.sort_by(&:work_date)

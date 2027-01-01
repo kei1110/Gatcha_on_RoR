@@ -262,6 +262,7 @@ RSpec.describe Compliance::OvertimeLimits do
       work(Date.new(2026, 9, 22), work_pattern: nil)
       total = 9 + 8.4 * 14
       expect(hours("2026-09")[1]).to eq((total + 9 - 640.0 / 7).round(2))
+      expect(row("2026-09").figures.last.estimated.overtime.hours.round(2).to_f).to eq((total + 9 - 640.0 / 7).round(2))
     end
 
     it "総枠と比べる時間から、法定休日労働を除く。合算にはそのまま足す" do
@@ -293,6 +294,13 @@ RSpec.describe Compliance::OvertimeLimits do
       months("2026-04", 5, 80)
       expect(result("2026-12")).to include(annual_360: :exceeded)
       expect(row("2027-10")).to be_nil
+    end
+
+    it "読む最初の期の、期初の週の前の期の側にだけ出勤がある人は返さない" do
+      work(Date.new(2026, 3, 31))
+      expect(row("2026-09")).to be_nil # 読むのは 4 月期から。4/1 は水曜
+      work(Date.new(2026, 4, 1))
+      expect(row("2026-09")).to be_present
     end
 
     it "退職した人も返す" do
@@ -375,6 +383,7 @@ RSpec.describe Compliance::OvertimeLimits do
     end
 
     it "文脈がなければ NoTenantSet" do
+      user
       default = ActsAsTenant.test_tenant
       ActsAsTenant.test_tenant = nil
       ActsAsTenant.with_tenant(nil) do

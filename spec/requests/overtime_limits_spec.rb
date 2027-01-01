@@ -52,6 +52,13 @@ RSpec.describe "残業の上限の一覧", type: :request do
       expect(response.body.scan("上長 二郎").size).to eq(1) # メニューの自分の名前だけ
     end
 
+    it "上長の一覧にも、退職した部下が出る" do
+      in_org { subordinate.update!(active: false) }
+      sign_in manager
+      show(year_month: "2026-06")
+      expect(response.body).to include("部下 三郎（退職）")
+    end
+
     it "一般社員でも、直属の部下がいれば開ける。メニューにも出る" do
       in_org { subordinate.update_columns(manager_id: stranger.id) }
       sign_in stranger
@@ -113,7 +120,7 @@ RSpec.describe "残業の上限の一覧", type: :request do
       worked(subordinate, "2026-06", overtime: 7)
       worked(manager, "2026-06", overtime: 1)
       show(year_month: "2026-06")
-      table = response.body[/<tbody>.*<\/tbody>/m]
+      table = response.body[/id="overtime-limit-rows".*上限以内: /m]
       expect(table.index("部下 三郎")).to be < table.index("他部署 四郎")
       expect(table).to include("違反", "105.00 時間", "単月 100 時間未満の上限に達しています", "休憩を引かない値 120.00 時間")
       expect(table).not_to include("上長 二郎")
@@ -197,10 +204,10 @@ RSpec.describe "残業の上限の一覧", type: :request do
       missing_clock_out(user, Date.new(2026, 6, 26))
       in_org { create(:monthly_attendance_summary, user:, year_month: "2026-06", status: :submitted) }
     end
-    2.times { add.call } # 1 人だと、同じ形の問い合わせがまとめられて少なく数えられる
+    add.call
     count.call
     before = count.call
-    3.times { add.call }
-    expect(count.call).to eq(before)
+    5.times { add.call }
+    expect(count.call).to be <= before + 1 # 社員を 2 か所で読む。1 人のときは同じ問い合わせになり、1 本に数えられる
   end
 end
