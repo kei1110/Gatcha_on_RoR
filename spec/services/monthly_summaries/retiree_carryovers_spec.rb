@@ -57,6 +57,12 @@ RSpec.describe MonthlySummaries::RetireeCarryovers, type: :service do
       expect(found("07")).to eq([])
     end
 
+    it "出勤のあとで全休になった日は、時間が残っていても数えない" do
+      work_days("07-26", 5)
+      work("07-31").update!(status: :on_leave, leave_type: create(:leave_type))
+      expect(found("07")).to eq([])
+    end
+
     it "承認済みの法定休日労働は数えず、申請のない法定休日の出勤は数えて日付を返す" do
       create(:company_calendar, date: "2026-07-26", day_type: :legal_holiday, name: "法定休日")
       holiday = work("07-26")
