@@ -21,8 +21,8 @@ module AttendanceAnomalies
       raise ActsAsTenant::Errors::NoTenantSet, "Detect は with_tenant 内で呼ぶこと（§3.6）" if @org.nil?
 
       detect_prev_day
-      detect_night_shift
       process_candidates
+      detect_night_shift # 要対応の欠勤予告を先に送る
       nil
     end
 

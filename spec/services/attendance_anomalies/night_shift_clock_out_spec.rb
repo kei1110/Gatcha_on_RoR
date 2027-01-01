@@ -124,11 +124,11 @@ RSpec.describe "夜勤の退勤忘れの検知", type: :service do
     def close(status, **attrs) = create(:monthly_attendance_summary, user:, year_month: "2026-07", status:, **attrs)
 
     it "集計中・差戻し中なら、提出の前に申請するよう示す" do
-      close(:aggregating)
+      summary = close(:aggregating)
       expect([ run("08-01"), run("08-02") ]).to eq([ 0, 1 ])
       expect(notices.last.body).to include("2026-07 の締めを提出する前に申請してください")
-      MonthlyAttendanceSummary.last.update!(status: :deferred, deferral_reason: "修正")
-      run("08-02")
+      summary.update!(status: :deferred, deferral_reason: "修正")
+      expect(run("08-02")).to eq(1)
       expect(notices.last.body).to include("2026-07 の締めを提出する前に申請してください")
     end
 
@@ -146,6 +146,13 @@ RSpec.describe "夜勤の退勤忘れの検知", type: :service do
       run("08-02")
       expect(notices.last.body).to include("人事に差戻しを依頼してください").and(satisfy { _1.exclude?("上長") })
     end
+
+    it "勤務日の月ではなく、勤務日が属する期を示す" do
+      org.setting.update!(closing_day: 20)
+      night_record("07-21")
+      expect(run("07-23")).to eq(1)
+      expect(notices.last.body).to include("2026-08 の締めを提出する前")
+    end
   end
 
   describe "夜勤かどうか" do
@@ -162,6 +169,12 @@ RSpec.describe "夜勤の退勤忘れの検知", type: :service do
         expect([ run("07-02"), run("07-03") ]).to eq([ 1, 0 ])
         expect(notices.last.body).to eq("2026-07-01 の退勤打刻が記録されていません。退勤時刻の打刻変更申請をご確認ください。")
       end
+    end
+
+    it "日勤は、退勤時刻を申請中でも、これまでどおり知らせる" do
+      record = create(:attendance_record, user:, work_date: "2026-07-01", clock_in: jst("07-01 09:00"), work_pattern: create(:work_pattern))
+      request_clock_out(record, at: "07-01 23:00", new_clock_out: jst("07-01 18:00"))
+      expect(run("07-02")).to eq(1)
     end
   end
 
@@ -181,13 +194,25 @@ RSpec.describe "夜勤の退勤忘れの検知", type: :service do
     expect(Notification.clock_out_missing.pluck(:target_user_id)).to eq([ other.id ])
   end
 
+  it "夜勤の記録を読めなくても、欠勤の予告は送る" do
+    user
+    allow(AttendanceRecord).to receive(:working_within).and_wrap_original do |original, window|
+      window == (Date.new(2026, 7, 1)..Date.new(2026, 7, 1)) ? raise("boom") : original.call(window)
+    end
+    expect { run("07-03") }.to raise_error("boom")
+    expect(AbsenceCandidate.where.not(notified_on: nil).pluck(:user_id)).to include(user.id)
+  end
+
+  # 走査して失敗した場合も 0 件になるため、自組織の 1 件と、エラーの報告がないことを合わせて見る
   it "他の組織の夜勤には触れない" do
+    night_record
     other = create(:organization)
     ActsAsTenant.with_tenant(other) do
       create(:attendance_record, user: create(:user), work_date: "2026-07-01", clock_in: jst("07-01 22:00"),
                                  work_pattern: create(:work_pattern, night_shift: true, start_time: "22:00", end_time: "07:00"))
     end
+    expect(Rails.error).not_to receive(:report)
     run("07-03")
-    expect(ActsAsTenant.without_tenant { Notification.clock_out_missing.count }).to eq(0)
+    expect(ActsAsTenant.without_tenant { Notification.clock_out_missing.pluck(:organization_id, :target_user_id) }).to eq([ [ org.id, user.id ] ])
   end
 end
