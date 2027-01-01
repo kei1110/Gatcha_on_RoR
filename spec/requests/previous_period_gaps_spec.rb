@@ -188,7 +188,7 @@ RSpec.describe "前の期に集計に入っていない日があるときの、�
 
       in_org { july.destroy! }
       show(august)
-      expect(text("#previous-gap-warning")).to include("この期を自動で照合します")
+      expect(text("#previous-gap-warning")).to include("この期を自動で照合します", "その日の労働時間は CSV に出ません", "給与計算へ直接入れてください")
       expect(text("#previous-gap-warning")).not_to include("自動では照合されません")
     end
 

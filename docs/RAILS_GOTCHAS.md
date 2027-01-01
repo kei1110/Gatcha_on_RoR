@@ -285,6 +285,13 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 - **HOW**: ENV 化（`ENV.fetch("MAILER_SENDER", ...)`）+ mailer spec で placeholder 不在を assert。新 gem 導入 PR では `grep -rn "change-me\|TODO\|example\.com" config/initializers/` を儀式に含める
 - verified: devise 5.0.4 / 2026-06-11（0b-1 マージ後のレトロスペクティブで発見）
 
+### `Date.iso8601` は長すぎる文字列で `Date::Error` を投げない（verified 2027-01-01）
+
+- **WHAT**: 画面から受けた日付を `rescue Date::Error` で守っていたが、129 文字以上の文字列だと捕まらず 500 になる
+- **WHY**: 128 文字を超えると、解析の前に親の `ArgumentError`（string length exceeds the limit 128）を投げる。`Date::Error` はその子
+- **HOW**: 外から来た日付を `Date.iso8601` や `Date.parse` で読むときは `rescue ArgumentError` にする。範囲は解析の 1 行だけに絞る（広く囲むと、`with_tenant` の取り違えで投げる `ArgumentError` まで入力の誤りに見える）
+- verified: Ruby 4.0.10 / 2027-01-01（長さ 200 の文字列で実測）
+
 ## CSV / エクスポート
 
 ### CSV エクスポート時のスプレッドシートインジェクション（formula injection）
@@ -393,7 +400,7 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 
 - **WHAT**: `includes(organization: :organization_setting)` で読んだ締めから `summary.organization.setting` を呼ぶと、`RecordInvalid`（Organizationはすでに存在します）になる
 - **WHY**: 先読みの時点で設定行がないと、その組織のインスタンスは「なし」を覚える。同じリクエストの中で `current_tenant.setting` が行を作っても伝わらない。`create_or_find_by!` が拾うのは DB の `RecordNotUnique` だけで、`OrganizationSetting` の一意性の検証が先に失敗するため、既存の行を探す側へ進まない
-- **HOW**: 締め期間などを作るときは、レコードから辿った組織ではなく `ActsAsTenant.current_tenant` を使う（`MonthlySummaries::PreviousPeriodGaps`）。レコードの組織と一致するかは別に確かめる。起きるのは設定行がまだない組織の最初のアクセスだけ。`Organization#setting` 自体は直していない
+- **HOW**: 締め期間などを作るときは、レコードから辿った組織ではなく `ActsAsTenant.current_tenant` を使う（`MonthlySummaries::PreviousPeriodGaps`）。レコードの組織と一致するかは別に確かめる。起きるのは設定行がまだない組織の最初のアクセスだけ。`Organization#setting` 自体は直していない。2027-01-01 に、読む順を変えただけで再発した（先読みのあとで `current_tenant` の期間を作るようになり、締めの側の期間が落ちた）。締めの側も自分の期間を使うときは、先読みより前に `current_tenant.setting` を呼んで行を作っておく（`MonthlyAttendanceSummariesController#load_summary_csv_rows`）
 
 ### 状態遷移の前の書き込みを tx の外に置くと、遷移が拒まれても残る（verified 2026-12-29）
 

@@ -63,6 +63,17 @@ RSpec.describe "Admin::PatternBackfills", type: :request do
     expect(record.reload.work_pattern_id).to be_nil
   end
 
+  it "終わった期に締めがなければ、CSV に出ないことと、給与計算へ直接入れることを示す" do
+    punch(3)
+    assign
+    sign_in hr
+    get new_admin_user_pattern_backfill_path(member), params: { dates: [ "2026-08-03" ] }, headers: headers
+    expect(page.at_css("#backfill-notes").text).to include("2026-08 は締めがないため、この期の労働時間は CSV に出ません", "給与計算へ直接入れてください")
+    in_org { create(:monthly_attendance_summary, user: member, year_month: "2026-08") }
+    get new_admin_user_pattern_backfill_path(member), params: { dates: [ "2026-08-03" ] }, headers: headers
+    expect(page.at_css("#backfill-notes").text).not_to include("締めがないため")
+  end
+
   it "対象でない日や空の選択は、一覧へ戻す" do
     assign
     sign_in hr

@@ -320,6 +320,16 @@ RSpec.describe Clockings::BackfillPattern do
     expect(preview("2026-07-31").periods.first).not_to be_without_closing
   end
 
+  # 日次処理は前日を含む期の行を作るので、締め日の翌日のうちは、まだ作られることがある
+  it "締めがないと示すのは、締め日の翌々日から" do
+    assign
+    punch("2026-08-31", "09:00", "18:00")
+    { [ 9, 1 ] => false, [ 9, 2 ] => true }.each do |(month, day), shown|
+      travel_to(zone.local(2026, month, day, 1))
+      expect(preview("2026-08-31").periods.first.without_closing?).to be(shown)
+    end
+  end
+
   describe "行ロック（R13）" do
     include ConcurrencyHelpers
     self.use_transactional_tests = false

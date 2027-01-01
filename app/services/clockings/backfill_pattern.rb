@@ -16,7 +16,7 @@ module Clockings
     Day = Data.define(:record_id, :work_date, :clock_in, :clock_out, :status, :pattern_id, :pattern_name,
                       :start_time, :end_time, :break_minutes, :flextime, *HOURS_COLUMNS)
     # before = 一度でも提出した期は締めに保存された値、それ以外は現在の記録から計算した値
-    # without_closing = 選んだ日の期が終わっていて、締めの行がない（あとから作られず、CSV にも出ない）
+    # without_closing = 選んだ日の期の締めの行がなく、もう作られない（その期の時間は CSV に出ない）
     PeriodChange = Data.define(:label, :before, :after, :saved, :without_closing) do
       def saved? = saved
       def without_closing? = without_closing
@@ -99,8 +99,12 @@ module Clockings
 
     def period_change(period, before)
       PeriodChange.new(label: period.label, before:, after: current_figures(period), saved: submitted_before?(period),
-                       without_closing: periods.any? { _1.label == period.label } && period.ended? && !@summaries.key?(period.label))
+                       without_closing: periods.any? { _1.label == period.label } && closing_never_made?(period))
     end
+
+    # 締めの行を作るのは、前日を含む期を対象にする日次処理（MonthlySummaries::OpenPeriod）だけ。
+    # 締め日の翌日のうちは、まだ作られることがある
+    def closing_never_made?(period) = !@summaries.key?(period.label) && @user.organization.today > period.submittable_from
 
     def periods = @periods ||= @dates.map { BackfillCandidates.period_of(@user, _1) }.uniq(&:label)
 
