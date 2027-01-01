@@ -3,8 +3,8 @@
 module AttendanceAnomalies
   # 日次バッチの検知オーケストレーター（設計 §4・§10・§11）。with_tenant 前提（fail-closed）。
   # pass 1: 前日分を検知（退勤忘れ即時通知 / 休暇申請中無打刻 即時通知 / 欠勤候補 upsert）
-  #         夜勤の退勤忘れだけは前々日分を見る（前日の夜勤は、実行する 2:00 にはまだ勤務中のため）
   # pass 2: 既存候補を走査（AR/LR 出現で resolve・本人稼働日 run で notify-once）
+  # 最後に、前々日の夜勤の退勤忘れを見る（前日の夜勤は、実行する 2:00 にはまだ勤務中のため）
   # 純粋判定は Detector（PORO）へ委譲（§10③）。副作用オーケストレーションに専念。
   class Detect
     # 休日集合の正（= Notifier::HOLIDAY_DAY_TYPES）。稼働日 = day_type ∉ この集合。
