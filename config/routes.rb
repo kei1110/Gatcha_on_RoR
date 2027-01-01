@@ -86,6 +86,8 @@ Rails.application.routes.draw do
     end
   end
 
+  resources :overtime_limits, only: %i[index] # 残業の上限（SPEC §8.2）
+
   resources :monthly_attendance_summaries, only: %i[index show] do
     collection do
       patch :bulk_finalize

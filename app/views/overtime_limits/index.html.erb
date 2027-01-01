@@ -1,0 +1,78 @@
+<div class="mx-auto w-full max-w-5xl p-4">
+  <h1 class="text-2xl font-bold">残業の上限</h1>
+  <p class="mt-1 text-sm text-gray-600">時間外労働が、法定の上限を超えていないかを確かめます。現在の打刻から計算します。</p>
+
+  <%= form_with url: overtime_limits_path, method: :get, class: "mt-4 flex flex-wrap items-center gap-3 text-sm" do |f| %>
+    <%= f.label :year_month, "締め期間" %>
+    <%= f.select :year_month, options_for_select(@choices, @period.label), {}, class: "rounded border border-gray-300 px-2 py-1 text-sm" %>
+    <%= f.submit "表示", name: nil, class: "rounded border border-gray-300 px-4 py-1 text-gray-700 hover:bg-gray-100" %>
+    <span class="text-gray-600"><%= @period.range.first %> 〜 <%= @period.range.last %>（<%= @period.fiscal_year %> 年度）<%= "・期間の途中です" unless @period.ended? %></span>
+  <% end %>
+
+  <% if @failed.any? %>
+    <div class="mt-4 rounded border border-red-400 bg-red-50 p-3 text-sm text-red-800">
+      次の社員は計算できませんでした。上限を超えているかは分かりません: <%= @failed.map { "#{_1.user.employee_code} #{_1.user.name}" }.join("、") %>
+    </div>
+  <% end %>
+
+  <% if @listed.any? %>
+    <div class="mt-6 overflow-x-auto">
+      <table class="w-full min-w-[40rem] text-sm">
+        <thead>
+          <tr class="text-left text-gray-500"><th class="p-2">社員</th><th class="p-2">判定</th><th class="p-2">確かめること</th></tr>
+        </thead>
+        <tbody>
+          <% @listed.each do |row| %>
+            <tr class="border-t border-gray-200 align-top">
+              <td class="whitespace-nowrap p-2"><%= row.user.employee_code %><br><%= row.user.name %><%= "（退職）" unless row.user.active? %></td>
+              <td class="w-1/2 p-2">
+                <ul class="space-y-2">
+                  <% row.verdicts.reject { _1.status == :within }.each do |verdict| %>
+                    <li>
+                      <span class="<%= verdict.exceeded? ? "bg-red-100 text-red-800" : "bg-yellow-100 text-yellow-800" %> inline-block rounded px-2 py-0.5 text-xs font-bold"><%= overtime_limit_label(verdict) %></span>
+                      <span class="font-bold"><%= OvertimeLimitsHelper::OVERTIME_LIMIT_NAMES.fetch(verdict.kind) %></span>
+                      <span class="whitespace-nowrap"><%= overtime_limit_value(verdict) %></span>
+                      <span class="whitespace-nowrap text-gray-500">（休憩を引かない値 <%= overtime_limit_value(verdict, verdict.without_break) %>）</span>
+                      <% if verdict.exceeded? %>
+                        <div class="text-gray-600"><%= OvertimeLimitsHelper::OVERTIME_LIMIT_EXCEEDED.fetch(verdict.kind).last %></div>
+                      <% elsif verdict.needs_review? %>
+                        <div class="text-gray-600">理由: <%= verdict.reasons.map { OvertimeLimitsHelper::OVERTIME_LIMIT_REASONS.fetch(_1) }.join("・") %></div>
+                      <% end %>
+                    </li>
+                  <% end %>
+                </ul>
+              </td>
+              <td class="p-2">
+                <ul class="list-disc space-y-1 pl-4">
+                  <% overtime_limit_notes(row, @summaries).each do |note| %><li><%= note %></li><% end %>
+                </ul>
+              </td>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    </div>
+  <% else %>
+    <p class="mt-6 rounded border border-gray-300 p-4 text-sm">上限を超えた人と、確かめる必要のある人はいません。</p>
+  <% end %>
+
+  <% if (break_only = @rows[:break_only]) %>
+    <details class="mt-4 rounded border border-gray-300 p-3 text-sm">
+      <summary class="cursor-pointer">要確認（休憩）: <%= break_only.size %> 人</summary>
+      <p class="mt-2 text-gray-600">集計した値では上限以内ですが、所定の休憩を取っていなかった場合は超えます。休憩を取れていたかを確かめてください。</p>
+      <ul class="mt-2 list-disc space-y-1 pl-5">
+        <% break_only.each do |row| %>
+          <li><%= row.user.employee_code %> <%= row.user.name %>:
+            <%= row.verdicts.select { _1.status == :break_only }.map { "#{OvertimeLimitsHelper::OVERTIME_LIMIT_NAMES.fetch(_1.kind)}（#{overtime_limit_value(_1)} → #{overtime_limit_value(_1, _1.without_break)}）" }.join("、") %></li>
+        <% end %>
+      </ul>
+    </details>
+  <% end %>
+  <p class="mt-4 text-sm"><%= "いまのところ" unless @period.ended? %>上限以内: <%= @rows.fetch(:within, []).size %> 人</p>
+
+  <div class="mt-6 rounded bg-gray-50 p-3 text-xs leading-relaxed text-gray-600">
+    法定の上限との比較です。自社の協定で決めた時間とは比べていません。1 か月は締め期間、1 年は会社の年度で数え、事業場が変わっても合算しています。
+    管理監督者は、いまの区分で年度全体を除き、外れた人は以前の時間も数えています。利用開始前と、ほかの会社での労働は含みません。
+    休憩は勤務パターンの所定時間を引いています。変形労働時間制と、研究開発・自動車運転・建設・医師などの特例は扱っていません。
+  </div>
+</div>

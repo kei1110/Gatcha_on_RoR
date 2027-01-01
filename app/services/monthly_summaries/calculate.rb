@@ -43,12 +43,15 @@ module MonthlySummaries
       legal_holiday && (holiday_basis == :calendar || record.is_holiday_work)
     end
 
-    # day_types を渡すときは period.week_window の全日を含めること
-    def initialize(user:, period:, day_types: nil, except_dates: [])
+    # day_types を渡すときは period.week_window の全日を含めること。
+    # records は読み込み済みの記録（同じ名前の属性を持つ値でもよい）。集計の母数（counted_in_summary）に絞るのは渡す側。
+    # except_dates は自分で読むときだけ効く
+    def initialize(user:, period:, day_types: nil, except_dates: [], records: nil)
       @user = user
       @period = period
       @day_types = day_types
       @except_dates = except_dates
+      @records = own_records(records) if records
     end
 
     def attributes
@@ -87,12 +90,26 @@ module MonthlySummaries
 
     # 窓は week_window（期初の週の、前の期の側を含む）
     def records
-      # 別の組織の文脈では勤怠が見えず、「0 時間」と区別できないため止める（§3.6）
-      raise ArgumentError, "社員の組織の with_tenant 内で使うこと" unless ActsAsTenant.current_tenant&.id == @user.organization_id
+      ensure_own_tenant
 
       @records ||= AttendanceRecord.counted_in_summary.where(user: @user, work_date: @period.week_window)
                                    .where.not(work_date: @except_dates)
                                    .includes(:work_pattern).to_a
+    end
+
+    # 別の組織の文脈では勤怠が見えず、「0 時間」と区別できないため止める（§3.6）
+    def ensure_own_tenant
+      raise ArgumentError, "社員の組織の with_tenant 内で使うこと" unless ActsAsTenant.current_tenant&.id == @user.organization_id
+    end
+
+    # 渡された記録は読むときのスコープを通っていないので、ここで持ち主を確かめる
+    def own_records(records)
+      ensure_own_tenant
+      unless records.all? { _1.user_id == @user.id && _1.organization_id == @user.organization_id }
+        raise ArgumentError, "別の社員の記録が含まれています"
+      end
+
+      records.select { @period.week_window.cover?(_1.work_date) }
     end
 
     # 日次集計の母数 = period.range 内の出勤行

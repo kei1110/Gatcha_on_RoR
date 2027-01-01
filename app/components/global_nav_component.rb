@@ -2,7 +2,7 @@
 
 # 全画面共通のグローバルナビ（Admin::NavComponent 同型・layout に常設）。
 # Phase 0a〜3 で実装した機能画面への唯一のクリック動線（Phase 3 spec-check で動線断絶を検出）。
-# role 出し分け: 申請系は全社員 / 承認・代理打刻は manager|hr_admin / 管理は hr_admin。
+# 出し分け: 申請系は全社員 / 承認・代理打刻は manager|hr_admin / 管理は hr_admin / 残業の上限は hr_admin か部下のいる人。
 class GlobalNavComponent < ViewComponent::Base
   def initialize(current_user:)
     @current_user = current_user
@@ -25,6 +25,7 @@ class GlobalNavComponent < ViewComponent::Base
       items << [ "代理打刻", helpers.proxy_clockings_path, nil ]
       items << [ "欠勤確定", helpers.absence_confirmations_path, nil ]
     end
+    items << [ "残業の上限", helpers.overtime_limits_path, nil ] if OvertimeLimitPolicy.new(current_user, nil).index?
     items << [ "管理", helpers.admin_users_path, "/admin" ] if current_user.hr_admin?
     items
   end
