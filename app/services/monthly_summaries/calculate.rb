@@ -16,6 +16,11 @@ module MonthlySummaries
       ActsAsTenant.with_tenant(user.organization) { new(user:, period:, day_types:).attributes }
     end
 
+    # 指定した日の記録を除いて計算した値。週 40h 超は週全体で決まるので、その日の時間を引くだけでは合わない
+    def self.without(user:, period:, dates:)
+      ActsAsTenant.with_tenant(user.organization) { new(user:, period:, except_dates: dates).attributes }
+    end
+
     # 現在の勤怠から数えた時間外（60h 超はここから決まる）。締めた行との照合に使う
     def self.overtime_hours(user:, period:)
       ActsAsTenant.with_tenant(user.organization) { new(user:, period:).total_overtime_hours }
@@ -39,10 +44,11 @@ module MonthlySummaries
     end
 
     # day_types を渡すときは period.week_window の全日を含めること
-    def initialize(user:, period:, day_types: nil)
+    def initialize(user:, period:, day_types: nil, except_dates: [])
       @user = user
       @period = period
       @day_types = day_types
+      @except_dates = except_dates
     end
 
     def attributes
@@ -85,6 +91,7 @@ module MonthlySummaries
       raise ArgumentError, "社員の組織の with_tenant 内で使うこと" unless ActsAsTenant.current_tenant&.id == @user.organization_id
 
       @records ||= AttendanceRecord.counted_in_summary.where(user: @user, work_date: @period.week_window)
+                                   .where.not(work_date: @except_dates)
                                    .includes(:work_pattern).to_a
     end
 

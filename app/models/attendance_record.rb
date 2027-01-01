@@ -5,9 +5,8 @@ class AttendanceRecord < ApplicationRecord
 
   belongs_to :user
   # optional: 未割当打刻は NULL（SPEC §5.4 — 1-2 が計算スキップ）。
-  # work_pattern_id の書き込みはスナップショットサービス（Clockings::ClockIn）限定。
-  # 直接代入経路（1-3 代理打刻・2-3 変更承認）を作る場合は UserWorkPattern 同型の
-  # fail-closed 検証を追加すること — 複合 FK は最終防衛（1-1 設計 §1）
+  # work_pattern_id を書くのは、出勤（ClockIn / ProxyClockIn）と、未割当の日を後から計算に入れるとき
+  # （Clockings::BackfillPattern・NULL の記録だけ）に限る。どれもその日に有効な割当をサーバで引く
   belongs_to :work_pattern, optional: true
   belongs_to :leave_type, optional: true
 
@@ -43,6 +42,14 @@ class AttendanceRecord < ApplicationRecord
        { system_failure: 0, unreachable: 1, forgot_punch: 2, other: 3 },
        validate: { allow_nil: true }
 
+  # 遅刻・早退の確認の状態。unconfirmed = 後から計算に入れた日（割り当てる前の日なので、所定の時刻を本人が
+  # 知らされていたか分からない）。計算し直しても遅刻・早退を付けない（Clockings::Recalculate・SPEC §6.1）。
+  # 整数は DB の CHECK が参照するため append-only
+  enum :late_early_status, { automatic: 0, unconfirmed: 1 }, prefix: :late_early, validate: true
+
+  # 後から計算に入れた日。unconfirmed だけで引かないのは、確認済みの値を足しても漏れないようにするため
+  scope :backfilled, -> { where.not(late_early_status: :automatic) }
+
   # 退勤対象・出勤ガード・ホーム表示の単一述語源（1-1 設計 §1 — 二度書き禁止）。
   # window = 夜勤の日付跨ぎ退勤を前日レコードに合流させる探索範囲（SPEC §4.8 勤務日の統一）。
   # 端なし Range も可（State の stale 探索が使う）。window は Date の Range を渡すこと
@@ -65,7 +72,8 @@ class AttendanceRecord < ApplicationRecord
   }
 
   # 計算 8 列（SPEC §4.8・1-2 設計 §1）。書き込みは Clockings::Recalculate 限定 —
-  # NULL = 未計算（Recalculate が一括書き込みするため 8 列は一括 NULL / 一括非 NULL が不変条件）。
+  # actual_work_hours が NULL = 未計算。時間の 3 列（実労働・法定時間外・深夜）は一括で NULL か非 NULL。
+  # 残る 5 列（遅刻・早退・所定外残業）は、計算済みでも late_early_unconfirmed なら NULL（判定していない）。
   # 未計算の除外は必ずこのスコープ経由。is_late 等の boolean を直接 where しないこと —
   # `where(is_late: false)` は SQL 3 値論理で NULL（未計算）行を黙って落とす（1-2 設計 R9）
   scope :calculated, -> { where.not(actual_work_hours: nil) }
@@ -90,6 +98,7 @@ class AttendanceRecord < ApplicationRecord
   validate :leave_type_only_on_leave_status
   validate :absence_reason_only_on_absent
   validate :user_must_belong_to_same_organization
+  validate :work_pattern_must_belong_to_same_organization, if: :work_pattern_id_changed?
 
   # 勤務中か（working_within と同じ条件。行ロック後の再確認に使う）
   def on_duty? = WORKING_STATUSES.include?(status) && clock_in.present? && clock_out.nil?
@@ -105,10 +114,8 @@ class AttendanceRecord < ApplicationRecord
   end
 
   # 集計に入らない日を、画面の手続き（打刻変更・差戻しと再提出）で直せるか。
-  # 勤務パターンが未割当の日は、退勤時刻を入れても計算されない。退職した社員の退勤時刻は、入れる手段がない
-  def uncounted_fixable?
-    work_pattern_id.present? && (clock_out.present? || user.active?)
-  end
+  # 勤務パターンが未割当の日は、退勤があれば人事が後から計算に入れられる。退職した社員の退勤時刻は、入れる手段がない
+  def uncounted_fixable? = clock_out.present? || user.active?
 
   # 退勤したときの status。半休は維持する（休暇の事実と半休の計算を失わない）
   def status_after_clock_out = working? ? "clocked_out" : status
@@ -141,6 +148,13 @@ class AttendanceRecord < ApplicationRecord
     return if user&.organization_id == organization_id
 
     errors.add(:user, :cross_tenant, message: "は同一組織でなければなりません")
+  end
+
+  def work_pattern_must_belong_to_same_organization
+    return if work_pattern_id.nil?
+    return if work_pattern&.organization_id == organization_id
+
+    errors.add(:work_pattern, "は同一組織でなければなりません")
   end
 
   def clock_out_not_before_clock_in

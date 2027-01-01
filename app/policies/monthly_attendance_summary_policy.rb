@@ -12,6 +12,8 @@ class MonthlyAttendanceSummaryPolicy < ApplicationPolicy
   def defer? = finalize?
   def bulk_finalize? = user.manager? || user.hr_admin? # class-level（対象は Scope 交差で固定）
   def summary_csv? = index?
+  # 後から計算に入れた日のある行を CSV に入れる。summary_csv? は誰でも通るので使い回さない
+  def backfilled_summary_csv? = user.hr_admin?
   def detail_csv? = show?
 
   private

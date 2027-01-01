@@ -77,6 +77,9 @@ ja:
           afternoon_half: 午後半休
           on_leave: 全休
           absent: 欠勤
+        late_early_statuses:
+          automatic: 自動判定
+          unconfirmed: 未確認
         absence_reasons:
           unauthorized: 無届欠勤
           illness: 疾病・傷病
@@ -179,7 +182,7 @@ ja:
   monthly_summaries:
     csv:
       summary_headers: [社員コード, 氏名, 所定出勤日数, 実出勤日数, 総労働時間, 総残業, 60時間超残業, 法定休日労働, 深夜労働, 管理監督者, 有給使用日数, 遅刻回数, 早退回数, 総休暇時間]
-      detail_headers: [日付, 出勤, 退勤, 実労働時間, 残業, 深夜, 遅刻分, 早退分, 状態]
+      detail_headers: [日付, 出勤, 退勤, 実労働時間, 残業, 深夜, 遅刻分, 早退分, 状態, 遅刻早退の確認]
   devise:
     mailer:
       invitation_instructions:

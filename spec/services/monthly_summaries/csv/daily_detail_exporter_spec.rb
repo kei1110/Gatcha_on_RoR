@@ -20,13 +20,13 @@ RSpec.describe MonthlySummaries::Csv::DailyDetailExporter do
                  scheduled_overtime_hours: 0, deep_night_hours: BigDecimal("0.0"),
                  is_late: true, late_minutes: 15, is_early_leave: false, early_leave_minutes: 0)
     row = csv([ rec ]).split("\r\n").last
-    expect(row).to eq("2026-03-05,09:00,18:00,8.0,0.0,0.0,15,0,退勤済")
+    expect(row).to eq("2026-03-05,09:00,18:00,8.0,0.0,0.0,15,0,退勤済,自動判定")
   end
 
   it "全休日: 計算 8 列 NULL は空セル・状態は全休" do
     rec = create(:attendance_record, user:, work_date: Date.new(2026, 3, 6), status: :on_leave, clock_in: nil)
     row = csv([ rec ]).split("\r\n").last
-    expect(row).to eq("2026-03-06,,,,,,,,全休")
+    expect(row).to eq("2026-03-06,,,,,,,,全休,")
   end
 
   it "確定した欠勤日の「状態」列に「欠勤」を出力する（i18n 欠落で Translation missing を出さない）" do

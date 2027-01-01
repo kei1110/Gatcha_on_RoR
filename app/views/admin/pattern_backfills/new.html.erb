@@ -1,0 +1,63 @@
+<h2 class="mb-4 text-lg font-bold"><%= @user.name %> さんの勤務を計算に入れる</h2>
+<div class="max-w-3xl text-sm">
+  <p>まだ何も変わっていません。次の勤務パターンで労働時間を計算します。</p>
+  <div class="mt-3 overflow-x-auto">
+    <table id="backfill-days" class="w-full text-left">
+      <thead><tr class="border-b"><th class="py-1">勤務日</th><th>出勤</th><th>退勤</th><th>勤務パターン</th><th>パターンの休憩</th><th>実労働</th><th>時間外</th><th>深夜</th></tr></thead>
+      <tbody>
+        <% @result.days.each do |day| %>
+          <tr class="border-b">
+            <td class="whitespace-nowrap py-1 pr-3"><%= day.work_date %></td>
+            <td class="whitespace-nowrap pr-3"><%= backfill_time(Time.iso8601(day.clock_in), @user) %></td>
+            <td class="whitespace-nowrap pr-3"><%= backfill_time(Time.iso8601(day.clock_out), @user) %></td>
+            <td class="pr-3"><%= day.pattern_name %>（<%= day.start_time %>〜<%= day.end_time %>）</td>
+            <td class="whitespace-nowrap pr-3"><%= day.break_minutes %> 分</td>
+            <td class="whitespace-nowrap pr-3"><%= day.actual_work_hours %> 時間</td>
+            <td class="whitespace-nowrap pr-3"><%= day.legal_overtime_hours %> 時間</td>
+            <td class="whitespace-nowrap"><%= day.deep_night_hours %> 時間</td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <div id="backfill-notes" class="mt-4 rounded border border-yellow-400 bg-yellow-50 p-3 text-yellow-800">
+    <ul class="list-disc space-y-1 pl-5">
+      <li>実行すると、画面からは取り消せません。勤務パターンと時刻を確かめてください</li>
+      <li>遅刻・早退は判定しません。日別明細 CSV では「未確認」になります</li>
+      <li>この日の分を手で計算して支払い済みでないか確かめてください。影響する期の月次 CSV では、この社員の行を既定で外し、出力のたびに入れるかを選びます</li>
+      <% if (missing = @result.periods.select(&:without_closing?)).any? %>
+        <li><strong><%= missing.map(&:label).join("、") %> は締めがないため、この期の労働時間は CSV に出ません。</strong>支払いが済んでいなければ、人事が給与計算へ直接入れてください</li>
+      <% end %>
+      <% if (zero = @result.days.select { _1.actual_work_hours.zero? }).any? %>
+        <li><%= zero.map(&:work_date).join("、") %> は、休憩を引くと労働時間が 0 時間になります</li>
+      <% end %>
+      <% if (flex = @result.days.select(&:flextime)).any? %>
+        <li><%= flex.map(&:work_date).join("、") %> はフレックスです。週 40 時間を超える分の時間外は計算されません</li>
+      <% end %>
+    </ul>
+  </div>
+  <h3 class="mt-6 font-bold">締めへの影響</h3>
+  <div class="overflow-x-auto">
+    <table id="backfill-periods" class="mt-2 w-full text-left">
+      <thead><tr class="border-b"><th class="py-1">対象月</th><% MonthlyAttendanceSummary::PAYROLL_HOURS.each do |column| %><th><%= payroll_hour_label(column) %></th><% end %></tr></thead>
+      <tbody>
+        <% @result.periods.each do |period| %>
+          <tr class="border-b">
+            <td class="py-1 pr-3"><%= period.label %><%= "（前は、締めたときの値）" if period.saved? %></td>
+            <% MonthlyAttendanceSummary::PAYROLL_HOURS.each do |column| %>
+              <td class="whitespace-nowrap pr-3"><%= period.before[column] %> → <%= period.after[column] %></td>
+            <% end %>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <div class="mt-6 flex items-center gap-4">
+    <%= form_with url: admin_user_pattern_backfill_path(@user) do |f| %>
+      <% @result.days.each do |day| %><%= hidden_field_tag "dates[]", day.work_date, id: nil %><% end %>
+      <%= hidden_field_tag :digest, @result.digest, id: nil %>
+      <%= f.submit "この内容で計算に入れる", name: nil, class: "rounded bg-blue-600 px-4 py-2 text-white" %>
+    <% end %>
+    <%= link_to "やめる", admin_user_path(@user), class: "text-blue-600 hover:underline" %>
+  </div>
+</div>

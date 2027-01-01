@@ -13,6 +13,9 @@ class MonthlyAttendanceSummary < ApplicationRecord
     overtime_hours_over_60 holiday_work_hours total_deep_night_hours late_days early_leave_days
   ].freeze
 
+  # 給与計算に渡る時間の列。計算に入れた日の前後の比較と、CSV に入れられるかの照合に使う
+  PAYROLL_HOURS = %i[total_work_hours total_overtime_hours overtime_hours_over_60 holiday_work_hours total_deep_night_hours].freeze
+
   # enum を aasm より先に宣言（class ロード時マッピング解決・Approvable と同型）
   enum :status, { aggregating: 0, submitted: 1, finalized: 2, deferred: 3 }
 
@@ -56,6 +59,14 @@ class MonthlyAttendanceSummary < ApplicationRecord
   end
 
   def current_overtime_hours = MonthlySummaries::Calculate.overtime_hours(user:, period:)
+
+  def payroll_hours = PAYROLL_HOURS.index_with { public_send(_1) }
+
+  # 監査の note に残す文。あとから画面の訳を変えても、過去の記録の意味が変わらないよう固定の文で書く
+  def payroll_hours_text
+    "総労働 #{total_work_hours}・総残業 #{total_overtime_hours}・60h 超 #{overtime_hours_over_60}・" \
+      "法定休日労働 #{holiday_work_hours}・深夜 #{total_deep_night_hours} 時間"
+  end
 
   private
 
