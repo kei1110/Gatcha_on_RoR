@@ -32,20 +32,21 @@ RSpec.describe OvertimeLimitsHelper, type: :helper do
         period: AttendancePeriod.new(organization:, year_month:), counted: level(40, next_hours: counted_next),
         estimated: level(40, next_hours: estimated_next), without_break: level(40),
         from_previous: MonthlySummaries::PeriodFigures::Level.new(overtime: 0, combined: 0), unrequested_holiday: flat.(holiday),
-        unrequested_holiday_dates: dates, uncounted: [], unknown: false, flextime: false, mixed: false, over_forty_hours: 0
+        unrequested_holiday_dates: MonthlySummaries::PeriodFigures::Level.new(overtime: dates, combined: []), uncounted: [], unknown: false, flextime: false, mixed: false, over_forty_hours: 0
       )
     end
 
-    def notes(status, figures, next_week: [])
-      verdict = Compliance::OvertimeJudgement::Verdict.new(kind: :annual_360, status:, counted: 0, without_break: 0, reasons: [],
+    def notes(status, figures, next_week: [], kind: :annual_360)
+      verdict = Compliance::OvertimeJudgement::Verdict.new(kind:, status:, counted: 0, without_break: 0, reasons: [],
                                                            figures:, basis: :overtime, next_week:)
       row = Compliance::OvertimeLimits::Row.new(user: build(:user), verdicts: [ verdict ], figures:, on_duty: false)
       ActsAsTenant.with_tenant(organization) { helper.overtime_limit_notes(row, {}) }
     end
 
-    it "申請のない法定休日は、その判定の値を増やした期の日付だけを書く" do
-      figures = [ figure("2026-06", dates: [ Date.new(2026, 6, 14) ]), figure("2026-07", holiday: 8, dates: [ Date.new(2026, 7, 5) ]) ]
-      expect(notes(:exceeded, figures)).to contain_exactly(start_with("年 360 時間: 申請のない法定休日の労働（7/5）を 8.00 時間含みます"))
+    it "申請のない法定休日は、6 回の判定では、回数が減るとは言い切らない" do
+      figures = [ figure("2026-07", holiday: 8, dates: [ Date.new(2026, 7, 5) ]) ]
+      expect(notes(:exceeded, figures)).to contain_exactly(end_with("（7/5）を 8.00 時間含みます。休日労働にあたる場合は、この時間が外れて値が小さくなります"))
+      expect(notes(:exceeded, figures, kind: :months_over_45)).to contain_exactly(end_with("休日労働にあたる場合は、この時間が外れ、回数が減ることがあります"))
     end
 
     it "期末の週の時間が、集計に入っていない日を足したときだけ翌期に付くなら、付いているとは書かない" do

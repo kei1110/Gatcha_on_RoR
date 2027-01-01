@@ -243,23 +243,24 @@ RSpec.describe "残業の上限の一覧", type: :request do
       expect(response.body).not_to include("月 45 時間: 申請のない")
     end
 
-    it "時間外だけの判定では、休日労働にあたる場合に減ると書く。日付は値に入る期のものだけにする" do
+    it "時間外だけの判定では、休日労働にあたる場合に減ると書く。前の期の日が週 40 時間超で入った分も含める" do
       in_org do
-        [ Date.new(2026, 5, 31), Date.new(2026, 6, 14) ].each do |date|
+        [ Date.new(2026, 5, 31), Date.new(2026, 6, 14), Date.new(2026, 6, 28) ].each do |date|
           create(:company_calendar, date:, day_type: :legal_holiday)
           create(:attendance_record, :done, user: stranger, work_date: date, clock_in: date.to_time(:utc), actual_work_hours: 8, legal_overtime_hours: 0, deep_night_hours: 0)
         end
       end
       worked(stranger, "2026-06", overtime: 2.7)
       show(year_month: "2026-06")
-      expect(response.body).to include("月 45 時間: 申請のない法定休日の労働（6/14）を 8.00 時間含みます。休日労働にあたる場合は、この時間が外れて値が小さくなります")
+      # 5/31 は 6/1〜5 と合わせて週 40 時間を超え、6 月に付く。6/28 の週は超えないので入らない
+      expect(response.body).to include("56.50 時間", "申請のない法定休日の労働（5/31、6/14）を 16.00 時間含みます。休日労働にあたる場合は、この時間が外れて値が小さくなります")
     end
 
     it "計算に失敗した人を、上限以内に数えず、名前を出す" do
       worked(stranger, "2026-06", overtime: 0)
       allow(MonthlySummaries::PeriodFigures).to receive(:call).and_raise("壊れた記録")
       show(year_month: "2026-06")
-      expect(response.body).to include("次の社員は計算できませんでした", "他部署 四郎", "上限以内: 0 人")
+      expect(response.body).to include("次の社員は計算できませんでした", "他部署 四郎", "上限以内: 0 人", "計算できた人の中に、")
     end
 
     it "設定行のない組織でも開ける" do

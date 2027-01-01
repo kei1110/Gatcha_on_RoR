@@ -123,7 +123,7 @@ RSpec.describe Compliance::OvertimeLimits do
       expect(hours("2026-06", :combined)).to eq([ 100, 100, 116 ])
       expect(result("2026-06")).to eq(**over, monthly_100: :exceeded)
       expect(row("2026-06").figures.last).to have_attributes(unrequested_holiday: have_attributes(overtime: 0, combined: 8),
-                                                             unrequested_holiday_dates: [ Date.new(2026, 6, 28) ])
+                                                             unrequested_holiday_dates: have_attributes(overtime: [], combined: [ Date.new(2026, 6, 28) ]))
     end
 
     it "事例 15: 平日 5 日働いた週なら、時間外だけの値も増える" do
@@ -139,7 +139,7 @@ RSpec.describe Compliance::OvertimeLimits do
       month("2026-06", 92)
       work(Date.new(2026, 6, 14), is_holiday_work: true)
       expect([ hours("2026-06"), hours("2026-06", :combined) ].map(&:first)).to eq([ 92, 100 ])
-      expect(row("2026-06").figures.last).to have_attributes(unrequested_holiday_dates: [], unrequested_holiday: have_attributes(combined: 0))
+      expect(row("2026-06").figures.last).to have_attributes(unrequested_holiday_dates: have_attributes(overtime: [], combined: []), unrequested_holiday: have_attributes(combined: 0))
     end
   end
 

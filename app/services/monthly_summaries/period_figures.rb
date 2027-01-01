@@ -22,7 +22,7 @@ module MonthlySummaries
     # estimated            : 集計に入っていない日を、拘束時間（退勤 − 出勤）で足した値。退勤がない日は入らない（unknown を見る）
     # without_break        : 出勤と退勤がある日を、すべて拘束時間に置き換えた値（社労士確認 #31）
     # from_previous        : counted のうち、前の期に働いた分（期初の週の週 40h 超）
-    # unrequested_holiday  : counted のうち、申請のない法定休日労働で増えている分（同 #30）・その日付が unrequested_holiday_dates
+    # unrequested_holiday  : counted のうち、申請のない法定休日労働で増えている分（同 #30）・増やしている日が unrequested_holiday_dates
     # uncounted            : 出勤の打刻があるのに集計に入っていない記録 / unknown: そのうち退勤がない日がある（上限を出せない）
     # flextime             : フレックスの日がある / mixed: 通常とフレックスの勤務が混ざり、時間外を正確に出せない
     # over_forty_hours     : 週 40h を超えた時間（通達の算定式）。面接指導に使う。時間外とは別の数値
@@ -62,7 +62,7 @@ module MonthlySummaries
         without_break: level { estimate(gross, _1) },
         from_previous: level { from_previous(counted, _1) },
         unrequested_holiday: unrequested_holiday(counted),
-        unrequested_holiday_dates: counted.select { unrequested_holiday?(_1) }.map(&:work_date).sort,
+        unrequested_holiday_dates: unrequested_holiday_dates(counted),
         uncounted:,
         unknown: uncounted.any? { _1.clock_out.nil? },
         flextime: flextimes.include?(true),
@@ -177,7 +177,15 @@ module MonthlySummaries
       level { hours(days, _1) - hours(rest, _1) }
     end
 
-    def unrequested_holiday?(day) = @period.range.cover?(day.work_date) && holiday_work?(day, :calendar) && !day.is_holiday_work
+    # 外すと値が減る日だけ。前の期の日も、週 40h 超でこの期の時間外に入ることがある
+    def unrequested_holiday_dates(days)
+      candidates = days.select { unrequested_holiday?(_1) }
+      level do |basis|
+        candidates.select { |day| hours(days, basis) > hours(days.reject { _1.equal?(day) }, basis) }.map(&:work_date).sort
+      end
+    end
+
+    def unrequested_holiday?(day) = holiday_work?(day, :calendar) && !day.is_holiday_work
 
     # 期内の、割当のある日の種類
     def flextimes = @flextimes ||= in_period(@records).filter_map(&:work_pattern).map(&:flextime?).uniq
