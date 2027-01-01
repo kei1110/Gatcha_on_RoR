@@ -75,7 +75,7 @@ module MonthlyAttendanceSummariesHelper
     [
       carryover.outgoing? ? outgoing_hours(carryover) : incoming_hours(carryover),
       ("後から計算に入れた日があるため、#{carryover.to.label} の月次 CSV には、人事が選んだときだけこの社員の行が入ります" if carryover.outgoing? && carryover.backfilled? && !carryover_lost?(carryover)),
-      "この週の労働時間は、#{carryover.worked_labels.join(" と ")} の総労働にも入っています",
+      "この週の労働時間は、#{carryover.worked_labels.join(" と ")} の総労働にも数えます",
       ("承認済みの休日出勤申請がない、法定休日の出勤（#{carryover.unapproved_holidays.join("、")}）を含みます。休日労働として支払うときは、同じ時間を重ねて数えないでください" if carryover.unapproved_holidays.any?),
       *carryover_payment(carryover, user)
     ].compact

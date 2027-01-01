@@ -8,7 +8,7 @@ module MonthlySummaries
   # 締めと同じ組織の with_tenant 内で呼ぶこと。following_rows は、見る人に見せてよい次の期の行。問い合わせは人数によらず一定
   class RetireeCarryovers
     # from / to = またぐ週の、前の期と次の期。following = to の締めの行（なければ nil。入る側では、その締め自身）
-    # worked_labels = この週に働いた日が属する期 / unapproved_holidays = 申請のない法定休日の出勤で、hours に入っている日
+    # worked_labels = この週に働いた日が属する期 / unapproved_holidays = 承認済みの休日出勤申請がない法定休日の出勤で、hours に入っている日
     # backfilled = to の値に影響する「後から計算に入れた日」がある（月次 CSV には、人事が選んだときだけ入る）
     Carryover = Data.define(:direction, :week, :hours, :from, :to, :following, :worked_labels, :unapproved_holidays, :backfilled) do
       def outgoing? = direction == :outgoing
