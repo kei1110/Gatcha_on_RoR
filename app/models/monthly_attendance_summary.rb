@@ -60,6 +60,9 @@ class MonthlyAttendanceSummary < ApplicationRecord
 
   def current_overtime_hours = MonthlySummaries::Calculate.overtime_hours(user:, period:)
 
+  # 退職した社員の、出勤が 1 日もない締めの行。前の期から続く週の時間外だけが入ることがある（社労士確認 #33）
+  def retired_without_work? = !aggregating? && work_days.zero? && !user.active?
+
   def payroll_hours = PAYROLL_HOURS.index_with { public_send(_1) }
 
   # 監査の note に残す文。あとから画面の訳を変えても、過去の記録の意味が変わらないよう固定の文で書く

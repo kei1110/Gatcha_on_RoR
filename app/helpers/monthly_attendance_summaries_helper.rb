@@ -58,7 +58,62 @@ module MonthlyAttendanceSummariesHelper
     "#{dates.join("、")} は前の期（#{previous}）の日です。この期に入るのは、週 40 時間を超えた分だけです。その日の労働時間は #{previous} の締めの行に入ります（締めがなければ CSV に出ません）"
   end
 
+  # 退職した社員の締めに添える注意（MonthlySummaries::RetireeCarryovers）。月次 CSV の確認の指紋にもこの文を使う。
+  # 支払い済みかどうかは分からないので、金額の補い方は示さない
+  def retiree_notes(summary, carryovers)
+    carryovers.map { carryover_note(_1, summary.user) } +
+      [ ("所定出勤日数には、退職後の日も含まれることがあります。所定と出勤の日数の差だけで、控除や支給を決めないでください" if summary.retired_without_work?) ].compact
+  end
+
   private
+
+  def carryover_note(carryover, user)
+    [
+      carryover.outgoing? ? outgoing_hours(carryover) : incoming_hours(carryover),
+      ("後から計算に入れた日があるため、#{carryover.to.label} の月次 CSV には、人事が選んだときだけこの社員の行が入ります" if carryover.outgoing? && carryover.following && carryover.backfilled?),
+      "この週の労働時間は、#{carryover.worked_labels.join(" と ")} の総労働で数えます",
+      ("申請のない法定休日の出勤（#{carryover.unapproved_holidays.join("、")}）を含みます。休日労働として支払うときは、同じ時間を重ねて数えないでください" if carryover.unapproved_holidays.any?),
+      carryover_payment(carryover, user)
+    ].compact.join("。")
+  end
+
+  def carryover_week(carryover) = carryover.week.minmax.map { _1.strftime("%-m/%-d") }.join("〜")
+
+  def outgoing_hours(carryover)
+    to = carryover.to.label
+    hours = "#{carryover_week(carryover)} の週の、週 40 時間を超えた #{carryover.hours} 時間（現在の記録による値）は、"
+    proxy = "人事が #{carryover.to.submittable_from} 以降に代理で提出すると、#{to} の月次 CSV に出ます"
+    if carryover.following.nil?
+      hours + (carryover_lost?(carryover) ? "#{to} の締めがないため、CSV の総残業に出ません" : "#{to} の締めに入る予定です。#{proxy}")
+    elsif carryover.following.aggregating? then "#{hours}#{to} の締めに入ります。#{proxy}"
+    elsif carryover.following.deferred? then "#{hours}#{to} の締めに付きます。#{to} は差戻し中のため、再提出するまで、CSV には差し戻す前の値が出ます"
+    else "#{hours}#{to} の締めに付きます。締めたあとで記録が変わっていれば、#{to} の CSV に入っている時間とは違うことがあります"
+    end
+  end
+
+  def incoming_hours(carryover)
+    hours = "前の期（#{carryover.from.label}）から続く週（#{carryover_week(carryover)}）の、週 40 時間を超えた #{carryover.hours} 時間（現在の記録による値）"
+    row = carryover.following
+    if row.aggregating? then "#{hours}が、この期に付きます。この期は未提出のため、提出するまで月次 CSV に出ません"
+    elsif row.deferred? then "#{hours}が、この期に付きます。差戻し中のため、再提出するまで、月次 CSV には差し戻す前の値が出ます"
+    elsif row.recalculation_needed? then "#{hours}が、この期に付きます。締めた値は現在の記録と一致していないことがあるので、先に不一致の案内を確かめてください"
+    else "#{hours}が、この期の総残業に付きます。締めたあとで記録が変わっていれば、月次 CSV に入っている時間とは違うことがあります"
+    end
+  end
+
+  def carryover_payment(carryover, user)
+    if user.exempt_from_overtime
+      "管理監督者として登録されています。管理監督者にあたる人には、時間外と休日の割増の規定は適用されません（深夜の割増は必要です）。この時間を支払うかは、社内の扱いを確かめてください"
+    elsif !carryover.outgoing?
+      "退職のときなどに支払い済みの分があれば、月次 CSV の値で支払うと二重になります。基本の賃金と割増のそれぞれについて、支払いが済んでいるかを確かめてください"
+    else
+      "退職した人の賃金は、本人などの権利者から請求があれば、7 日以内に支払う定めがあります（労基法 23 条 1 項）。請求がないときの支払日も、社内の定めを確かめてください。" +
+        (carryover_lost?(carryover) ? "支払いが済んでいなければ、人事が給与計算へ直接入れてください" : "先に支払うときは、#{carryover.to.label} の CSV で重ねて支払わないよう、給与の記録に残してください")
+    end
+  end
+
+  # 次の期の締めの行がなく、もう作られない（Clockings::BackfillPattern と同じ判定。締め日の翌日のうちは、まだ作られることがある）
+  def carryover_lost?(carryover) = carryover.following.nil? && ActsAsTenant.current_tenant.today > carryover.to.submittable_from
 
   def blocked_row_note(row, previous_gaps)
     case row.blocked_reason
