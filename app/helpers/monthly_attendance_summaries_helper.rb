@@ -4,7 +4,7 @@ module MonthlyAttendanceSummariesHelper
   PAYROLL_HOUR_LABELS = { total_work_hours: "総労働", total_overtime_hours: "総残業", overtime_hours_over_60: "60h 超",
                           holiday_work_hours: "法定休日労働", total_deep_night_hours: "深夜" }.freeze
 
-  PREVIOUS_ROW_MISSING = "前の期の締めがないため、その日の労働時間は CSV に出ません。人事が給与計算へ直接入れてください"
+  PREVIOUS_ROW_MISSING = "前の期の締めがないため、その日の労働時間は CSV に出ません。支払いが済んでいなければ、人事が給与計算へ直接入れてください"
 
   # 集計に入らない日（AttendanceRecord.uncounted）の理由と直し方。見る人にできない操作は案内しない。
   # summary はその日が属する期の締め（行がなければ nil）。次の期の画面にも出すので、どの期の操作かを月で示す
@@ -119,7 +119,7 @@ module MonthlyAttendanceSummariesHelper
       summary.closed? ? "計算に入れると、この期を自動で照合します。不一致の警告が出たら、上長か人事が差し戻し、再提出してください。#{PREVIOUS_ROW_MISSING}" : "先に計算に入れてから、この期を提出してください。#{PREVIOUS_ROW_MISSING}"
     elsif previous.nil?
       "前の期の締めがないため、直してもこの期は自動では照合されません。" \
-        "#{summary.closed? ? "直したあとで、上長か人事がこの期を差し戻し、再提出してください" : "直してから、この期を提出してください"}"
+        "#{summary.closed? ? "直したあとで、上長か人事がこの期を差し戻し、再提出してください" : "直してから、この期を提出してください"}。#{PREVIOUS_ROW_MISSING}"
     elsif summary.closed?
       "この期だけを差し戻しても直りません。先に前の期を直して提出してください。そのあとで、この期に不一致の警告が出ていれば、上長か人事が差し戻し、再提出します"
     else

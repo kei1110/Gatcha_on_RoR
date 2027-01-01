@@ -160,8 +160,10 @@ RSpec.describe "後から計算に入れた日のある月次 CSV", type: :reque
   end
 
   it "対象月の書式が不正なら 400。組織の取り違えは 400 に紛れさせない" do
-    confirm("2026-8")
-    expect(response).to have_http_status(:bad_request)
+    %w[2026-8 0000-01].each do |month|
+      confirm(month)
+      expect(response).to have_http_status(:bad_request)
+    end
     export([ 1 ], confirmed: "x", month: "x")
     expect(response).to have_http_status(:bad_request)
     allow(MonthlySummaries::BackfilledRows).to receive(:call).and_raise(ArgumentError, "締めの組織の with_tenant 内で呼ぶこと")

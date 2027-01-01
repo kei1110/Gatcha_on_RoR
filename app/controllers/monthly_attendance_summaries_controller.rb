@@ -124,13 +124,13 @@ class MonthlyAttendanceSummariesController < ApplicationController
   # 出力する行は、確認の判定と同じ配列から作る（読み直すと、判定と違う値が出得る）
   # 対象月の書式が不正なら false を返す（ほかの ArgumentError はテナントの取り違えなので、握りつぶさない）
   def load_summary_csv_rows
-    return false unless AttendancePeriod::YEAR_MONTH_FORMAT.match?(params[:year_month].to_s)
+    period, previous_period = csv_periods
+    return false if period.nil?
 
-    period = AttendancePeriod.new(organization: current_tenant, year_month: params[:year_month].to_s)
     # 設定のない組織では最初の参照で設定を作る。締めの行が「設定なし」を読み込む前に済ませる（docs/RAILS_GOTCHAS.md）
     current_tenant.setting
     # 前の期を先に読む。間に前の期が再提出されても、「前の期が未提出」か「印あり」のどちらかで見つかる
-    previous_rows = policy_scope(MonthlyAttendanceSummary).where(year_month: period.prev.label).to_a
+    previous_rows = policy_scope(MonthlyAttendanceSummary).where(year_month: previous_period.label).to_a
     # 集計中の行は値が未計算（0）ゆえ給与用 CSV に出さない（日次バッチが全員分を作る・§13.4）
     summaries = policy_scope(MonthlyAttendanceSummary).where.not(status: :aggregating)
                   .where(year_month: period.label).includes(:user, organization: :organization_setting).order(:user_id).to_a
@@ -143,6 +143,14 @@ class MonthlyAttendanceSummariesController < ApplicationController
     @plain = summaries.reject { backfilled.key?(_1.id) }
     flag_rows(previous_rows)
     true
+  end
+
+  # [対象の期, 前の期]。書式が不正か、前の期を表せない（0000-01）なら nil
+  def csv_periods
+    period = AttendancePeriod.new(organization: current_tenant, year_month: params[:year_month].to_s)
+    [ period, period.prev ]
+  rescue ArgumentError
+    nil
   end
 
   # 古い値のまま給与計算へ渡さないよう、該当者がいれば氏名を示して確認を挟む（列は変えない・SPEC §6.4）。

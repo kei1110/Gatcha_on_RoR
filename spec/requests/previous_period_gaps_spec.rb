@@ -158,7 +158,7 @@ RSpec.describe "前の期に集計に入っていない日があるときの、�
 
     it "前の期の締めがなければ、自動では照合されないことと、差戻しが要ることを示す" do
       show(close("08"))
-      expect(text("#previous-gap-warning")).to include("直すには、本人が打刻変更を申請します", "自動では照合されません", "上長か人事がこの期を差し戻し、再提出してください")
+      expect(text("#previous-gap-warning")).to include("直すには、本人が打刻変更を申請します", "自動では照合されません", "その日の労働時間は CSV に出ません", "上長か人事がこの期を差し戻し、再提出してください")
       expect(page.at_css("#previous-gap-warning a")).to be_nil
     end
 
@@ -188,7 +188,7 @@ RSpec.describe "前の期に集計に入っていない日があるときの、�
 
       in_org { july.destroy! }
       show(august)
-      expect(text("#previous-gap-warning")).to include("この期を自動で照合します", "その日の労働時間は CSV に出ません", "給与計算へ直接入れてください")
+      expect(text("#previous-gap-warning")).to include("この期を自動で照合します", "その日の労働時間は CSV に出ません", "支払いが済んでいなければ、人事が給与計算へ直接入れてください")
       expect(text("#previous-gap-warning")).not_to include("自動では照合されません")
     end
 
