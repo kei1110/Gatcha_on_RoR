@@ -96,6 +96,10 @@ RSpec.describe Notification do
   end
 
   describe "4-2c-3b source_type 追加" do
+    it "late_early_waived=11・late_early_reopened=12 が append されている" do
+      expect(Notification.source_types.values_at("late_early_waived", "late_early_reopened")).to eq([ 11, 12 ])
+    end
+
     it "pattern_backfilled=10 が append されている" do
       expect(Notification.source_types["pattern_backfilled"]).to eq(10)
     end

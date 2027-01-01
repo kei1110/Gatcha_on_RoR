@@ -44,10 +44,12 @@ class AttendanceRecord < ApplicationRecord
 
   # 遅刻・早退の確認の状態。unconfirmed = 後から計算に入れた日（割り当てる前の日なので、所定の時刻を本人が
   # 知らされていたか分からない）。計算し直しても遅刻・早退を付けない（Clockings::Recalculate・SPEC §6.1）。
+  # waived = 人事が「問わない」と決めた日。遅刻がなかったという意味ではなく、判断しない（Clockings::SettleLateEarly）。
+  # どちらも automatic へは戻さない（backfilled から外れ、月次 CSV の二重払い防止が効かなくなる）。
   # 整数は DB の CHECK が参照するため append-only
-  enum :late_early_status, { automatic: 0, unconfirmed: 1 }, prefix: :late_early, validate: true
+  enum :late_early_status, { automatic: 0, unconfirmed: 1, waived: 2 }, prefix: :late_early, validate: true
 
-  # 後から計算に入れた日。unconfirmed だけで引かないのは、確認済みの値を足しても漏れないようにするため
+  # 後から計算に入れた日。「問わない」とした日も含む（外す理由は二重払いで、遅刻の確認とは別）
   scope :backfilled, -> { where.not(late_early_status: :automatic) }
 
   # 退勤対象・出勤ガード・ホーム表示の単一述語源（1-1 設計 §1 — 二度書き禁止）。
@@ -73,7 +75,7 @@ class AttendanceRecord < ApplicationRecord
 
   # 計算 8 列（SPEC §4.8・1-2 設計 §1）。書き込みは Clockings::Recalculate 限定 —
   # actual_work_hours が NULL = 未計算。時間の 3 列（実労働・法定時間外・深夜）は一括で NULL か非 NULL。
-  # 残る 5 列（遅刻・早退・所定外残業）は、計算済みでも late_early_unconfirmed なら NULL（判定していない）。
+  # 残る 5 列（遅刻・早退・所定外残業）は、計算済みでも late_early_automatic でなければ NULL（判定していない）。
   # 未計算の除外は必ずこのスコープ経由。is_late 等の boolean を直接 where しないこと —
   # `where(is_late: false)` は SQL 3 値論理で NULL（未計算）行を黙って落とす（1-2 設計 R9）
   scope :calculated, -> { where.not(actual_work_hours: nil) }

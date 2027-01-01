@@ -12,7 +12,7 @@ module Clockings
   class Recalculate
     COLUMNS = %i[actual_work_hours legal_overtime_hours scheduled_overtime_hours deep_night_hours
                  is_late late_minutes is_early_leave early_leave_minutes].freeze
-    # 所定の時刻から決まる列。未確認の日（後から計算に入れた日）は判定せず NULL にする（DB の CHECK と対）
+    # 所定の時刻から決まる列。自動判定でない日（後から計算に入れた日。未確認・問わない）は判定せず NULL にし、状態も変えない（DB の CHECK と対）
     SCHEDULE_COLUMNS = %i[scheduled_overtime_hours is_late late_minutes is_early_leave early_leave_minutes].freeze
 
     def self.call(record:) = new(record).call
@@ -63,7 +63,7 @@ module Clockings
         is_early_leave: late_early.is_early_leave,
         early_leave_minutes: late_early.early_leave_minutes
       }
-      values.merge!(SCHEDULE_COLUMNS.index_with(nil)) if @record.late_early_unconfirmed?
+      values.merge!(SCHEDULE_COLUMNS.index_with(nil)) unless @record.late_early_automatic?
       @record.update!(values)
     end
   end

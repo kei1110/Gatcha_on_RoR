@@ -239,7 +239,8 @@ RSpec.describe AttendanceHistory do
         "clock_change_approved" => 4, "absence_confirmed" => 5, "absence_to_paid" => 6,
         "proxy_clock" => 7, "interval_shortage" => 8, "clock_change_withdrawn" => 9,
         "absence_restored" => 10, "absence_canceled" => 11, "absence_dismissed" => 12,
-        "leave_reassigned" => 13, "pattern_backfilled" => 14, "backfilled_summary_exported" => 15
+        "leave_reassigned" => 13, "pattern_backfilled" => 14, "backfilled_summary_exported" => 15,
+        "late_early_waived" => 16, "late_early_reopened" => 17
       )
     end
 

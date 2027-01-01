@@ -18,7 +18,8 @@ class AttendanceHistory < ApplicationRecord
     clock_change_approved: 4, absence_confirmed: 5, absence_to_paid: 6,
     proxy_clock: 7, interval_shortage: 8, clock_change_withdrawn: 9,
     absence_restored: 10, absence_canceled: 11, absence_dismissed: 12,
-    leave_reassigned: 13, pattern_backfilled: 14, backfilled_summary_exported: 15
+    leave_reassigned: 13, pattern_backfilled: 14, backfilled_summary_exported: 15,
+    late_early_waived: 16, late_early_reopened: 17
   }, validate: true
 
   # 「この履歴行が指す欠勤理由」を構造化して保存する（4-2c-2 レビュー）。
@@ -40,7 +41,7 @@ class AttendanceHistory < ApplicationRecord
   validates :actor_id, presence: true, if: :absence_dismissed? # 4-2c-3b 却下(dismiss) の監査行
   validates :actor_id, presence: true, if: :interval_shortage? # 4-2d（打刻者 = 本人 or 代理操作者）
   validates :actor_id, presence: true, if: :leave_reassigned?  # 重複 LR 撤回時の貼り直し（撤回承認者）
-  validates :actor_id, presence: true, if: -> { pattern_backfilled? || backfilled_summary_exported? }
+  validates :actor_id, presence: true, if: -> { pattern_backfilled? || backfilled_summary_exported? || late_early_waived? || late_early_reopened? }
   validate :user_must_belong_to_same_organization
   validate :actor_must_belong_to_same_organization
   validate :source_must_belong_to_same_organization

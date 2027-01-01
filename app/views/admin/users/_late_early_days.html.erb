@@ -1,0 +1,32 @@
+<%# 後から計算に入れた日の遅刻・早退を終える（SPEC §6.1） %>
+<% if @undecided_days.any? || @waived_days.any? %>
+  <section id="late-early-days" class="mt-8 max-w-2xl">
+    <h3 class="text-base font-bold">遅刻・早退を決めていない日</h3>
+    <p class="mt-2 text-sm text-gray-600">後から計算に入れた日は、本人が始業・終業の時刻を知らされていたかが分からないため、遅刻・早退を判定していません。判断しないと決めたら「問わない」にします。「遅刻がなかった」という意味ではありません。</p>
+    <p class="mt-2 text-sm text-gray-600">提出済みや確定した期の日でも行えます。締めの値と月次 CSV は変わらず、日別明細 CSV の「遅刻早退の確認」だけが変わります。月次 CSV から既定で外れることも変わりません。</p>
+    <% if @undecided_days.any? %>
+      <%= form_with url: admin_user_late_early_settlement_path(@user), id: "waive-form", class: "mt-3" do |f| %>
+        <%= render "late_early_table", records: @undecided_days, prefix: "waive" %>
+        <div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
+          <%= label_tag :waive_reason, "理由" %>
+          <%= select_tag :reason, options_for_select(Clockings::SettleLateEarly::WAIVE_REASONS.invert), id: "waive_reason", include_blank: "選んでください", required: true, class: "rounded border border-gray-300 px-2 py-1" %>
+          <%= text_field_tag :detail, nil, id: "waive_detail", "aria-label": "理由の補足", placeholder: "補足（「その他」なら必須）", class: "grow rounded border border-gray-300 px-2 py-1" %>
+          <%= f.submit "選んだ日を「問わない」にする", name: nil, class: "rounded border px-4 py-2" %>
+        </div>
+        <p class="mt-1 text-sm text-gray-600">理由は本人への通知と監査に残ります。</p>
+      <% end %>
+    <% else %>
+      <p class="mt-3 text-sm">決めていない日はありません。</p>
+    <% end %>
+    <% if @waived_days.any? %>
+      <h4 class="mt-6 text-sm font-bold">「問わない」とした日</h4>
+      <%= form_with url: admin_user_late_early_settlement_path(@user), method: :delete, id: "reopen-form", class: "mt-2" do |f| %>
+        <%= render "late_early_table", records: @waived_days, prefix: "reopen" %>
+        <div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
+          <%= text_field_tag :reason, nil, id: "reopen_reason", "aria-label": "未確認に戻す理由", placeholder: "未確認に戻す理由", required: true, class: "grow rounded border border-gray-300 px-2 py-1" %>
+          <%= f.submit "選んだ日を「未確認」に戻す", name: nil, class: "rounded border px-4 py-2" %>
+        </div>
+      <% end %>
+    <% end %>
+  </section>
+<% end %>

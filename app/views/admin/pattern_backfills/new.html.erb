@@ -23,7 +23,7 @@
   <div id="backfill-notes" class="mt-4 rounded border border-yellow-400 bg-yellow-50 p-3 text-yellow-800">
     <ul class="list-disc space-y-1 pl-5">
       <li>実行すると、画面からは取り消せません。勤務パターンと時刻を確かめてください</li>
-      <li>遅刻・早退は判定しません。日別明細 CSV では「未確認」になります</li>
+      <li>遅刻・早退は判定しません。日別明細 CSV では「未確認」になります。判断しないと決めたら、あとで社員詳細から「問わない」にできます</li>
       <li>この日の分を手で計算して支払い済みでないか確かめてください。影響する期の月次 CSV では、この社員の行を既定で外し、出力のたびに入れるかを選びます</li>
       <% if (missing = @result.periods.select(&:without_closing?)).any? %>
         <li><strong><%= missing.map(&:label).join("、") %> は締めがないため、この期の労働時間は CSV に出ません。</strong>支払いが済んでいなければ、人事が給与計算へ直接入れてください</li>
