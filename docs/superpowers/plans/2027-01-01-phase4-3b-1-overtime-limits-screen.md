@@ -35,4 +35,4 @@ OvertimeLimitsController ─→ Compliance::OvertimeLimits（読む期・対象�
 - [x] **7. 速さを設計 §4.3 と同じ条件で測る**
 - [x] **8. ブラウザで見る**（使い捨ての DB・PC と狭い幅）
 - [x] **9. 文書**: SPEC・ROADMAP・社労士確認・RAILS_GOTCHAS・RULE_CHANGE_LOG
-- [ ] **10. `/preflight` と全件の rspec、レビュー、直した差分の再レビュー**
+- [x] **10. `/preflight` と全件の rspec、レビュー、直した差分の再レビュー**
