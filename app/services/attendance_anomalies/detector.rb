@@ -7,7 +7,7 @@ module AttendanceAnomalies
     # 退勤打刻忘れの対象 status（§4.2①）。clocked_out/on_leave/absent は対象外。
     CLOCK_STATUSES = AttendanceRecord::WORKING_STATUSES
 
-    # AR あり: 退勤打刻忘れか（§4.2①）。夜勤は勤務中の可能性ゆえ false（翌 run へ deferral・§10⑪）。
+    # AR あり: 退勤打刻忘れか（§4.2①）。前日の夜勤は勤務中の可能性ゆえ false（翌々日の実行で Detect#detect_night_shift が見る）。
     def self.clock_out_missing?(status:, clock_in_present:, clock_out_present:, night_shift:)
       return false unless CLOCK_STATUSES.include?(status)
       return false unless clock_in_present
