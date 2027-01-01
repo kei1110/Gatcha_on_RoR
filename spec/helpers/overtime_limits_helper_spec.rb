@@ -43,6 +43,12 @@ RSpec.describe OvertimeLimitsHelper, type: :helper do
       ActsAsTenant.with_tenant(organization) { helper.overtime_limit_notes(row, {}) }
     end
 
+    it "期をまたぐ週の法定休日は、2 つの期の値に入っていても、日付を 1 回だけ書く" do
+      sunday = Date.new(2026, 5, 31) # 日次 8 時間超が 5 月、週 40 時間超が 6 月に付く
+      figures = [ figure("2026-05", holiday: 2, dates: [ sunday ]), figure("2026-06", holiday: 8, dates: [ sunday ]) ]
+      expect(notes(:exceeded, figures)).to contain_exactly(start_with("年 360 時間: 申請のない法定休日の労働（5/31）を 10.00 時間含みます"))
+    end
+
     it "申請のない法定休日は、6 回の判定では、回数が減るとは言い切らない" do
       figures = [ figure("2026-07", holiday: 8, dates: [ Date.new(2026, 7, 5) ]) ]
       expect(notes(:exceeded, figures)).to contain_exactly(end_with("（7/5）を 8.00 時間含みます。休日労働にあたる場合は、この時間が外れて値が小さくなります"))

@@ -99,7 +99,7 @@ module OvertimeLimitsHelper
     figures = verdict.figures.select { _1.unrequested_holiday.public_send(verdict.basis).positive? }
     return if figures.empty?
 
-    dates = figures.flat_map { _1.unrequested_holiday_dates.public_send(verdict.basis) }.map { _1.strftime("%-m/%-d") }.join("、")
+    dates = figures.flat_map { _1.unrequested_holiday_dates.public_send(verdict.basis) }.uniq.map { _1.strftime("%-m/%-d") }.join("、")
     "申請のない法定休日の労働（#{dates}）を #{limit_hours(figures.sum { _1.unrequested_holiday.public_send(verdict.basis) })}含みます。" +
       if verdict.basis == :combined then "振替などで休日労働にあたらなければ、値が変わります"
       elsif verdict.kind == :months_over_45 then "休日労働にあたる場合は、この時間が外れ、回数が減ることがあります"
