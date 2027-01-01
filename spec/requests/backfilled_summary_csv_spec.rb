@@ -70,13 +70,54 @@ RSpec.describe "後から計算に入れた日のある月次 CSV", type: :reque
     expect(response.body).to include("補正太郎", "通常花子")
     history = in_org { AttendanceHistory.backfilled_summary_exported.sole }
     expect(history).to have_attributes(actor_id: hr.id, user_id: member.id, source_id: summary.id, event_date: Date.new(2026, 8, 31))
-    expect(history.note).to include("2026-08 の月次 CSV", "2026-08-03", "総労働 16.0", "60h 超", "法定休日労働", "深夜")
+    expect(history.note).to include("2026-08 の月次 CSV", "2026-08-03", "総労働 16.0", "60h 超", "法定休日労働", "深夜", "遅刻 0 回・早退 0 回")
     expect(history.note).not_to include("本人による実行")
 
     confirm
     expect(csv?).to be(false)
     expect(box.text).to include("9/10 09:00 に、この社員を入れて出力しています（値は今と同じ）")
     expect(box.at_css("input[type=checkbox]")["checked"]).to be_nil
+  end
+
+  describe "前回の出力との比較（遅刻・早退の回数）" do
+    let(:summary) { submit(member, "2026-08") }
+
+    before do
+      summary
+      confirm
+      export([ summary.id ])
+    end
+
+    it "時間が同じでも、回数が変われば「違います」と示す" do
+      summary.update_columns(late_days: 1)
+      confirm
+      expect(box.text).to include("値は今と違います", "遅刻 0 回・早退 0 回", "締めの遅刻・早退の回数: 遅刻 1 回・早退 0 回")
+    end
+
+    it "時間が変われば「違います」と示す" do
+      summary.update_columns(total_work_hours: 99)
+      confirm
+      expect(box.text).to include("値は今と違います")
+    end
+
+    it "回数を残す前の監査には、回数が記録されていないことを示す" do
+      history = in_org { AttendanceHistory.backfilled_summary_exported.sole }
+      old = history.note.sub("。遅刻 0 回・早退 0 回", "")
+      allow_any_instance_of(AttendanceHistory).to receive(:note).and_return(old)
+      confirm
+      expect(box.text).to include("時間は今と同じ。遅刻・早退の回数は記録されていません")
+      expect(box.text).not_to include("値は今と")
+    end
+  end
+
+  it "確認のあとで遅刻・早退の回数だけが変わっても、出力せず確認に戻す" do
+    summary = submit(member, "2026-08")
+    confirm
+    confirmed = page.at_css("#backfilled-csv-form input[name=confirmed]")["value"]
+    summary.update_columns(early_leave_days: 1)
+    export([ summary.id ], confirmed:)
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response.body).to include("確認したあとで内容が変わりました")
   end
 
   describe "印を付けられない行（#30）" do
@@ -186,7 +227,7 @@ RSpec.describe "後から計算に入れた日のある月次 CSV", type: :reque
     in_org { AttendanceRecord.find_by(user: member, work_date: "2026-08-03").update!(status: :on_leave, leave_type: create(:leave_type)) }
     sign_in hr
     get detail_csv_monthly_attendance_summary_path(summary), headers: headers
-    expect(response.body.split("\r\n")[1]).to end_with(",")
+    expect(response.body.split("\r\n")[1]).to end_with("全休,,")
   end
 
   it "締めの詳細から、人事だけが社員詳細の未割当の日へ移れる" do
@@ -268,7 +309,7 @@ RSpec.describe "後から計算に入れた日のある月次 CSV", type: :reque
     expect(page.at_css("#backfilled-days").text).to include("2026-08-03", "遅刻・早退は判定していません")
     get detail_csv_monthly_attendance_summary_path(summary), headers: headers
     rows = response.body.split("\r\n")
-    expect(rows[1]).to end_with("8.0,0.0,0.0,,,退勤済,未確認")
-    expect(rows[2]).to end_with("退勤済,自動判定")
+    expect(rows[1]).to end_with("8.0,0.0,0.0,,,退勤済,未確認,8.0")
+    expect(rows[2]).to end_with("退勤済,自動判定,8.0")
   end
 end

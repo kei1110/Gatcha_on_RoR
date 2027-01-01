@@ -114,8 +114,9 @@ class MonthlyAttendanceSummariesController < ApplicationController
   def detail_csv
     authorize @summary, :detail_csv?
     period = AttendancePeriod.new(organization: current_tenant, year_month: @summary.year_month)
-    records = AttendanceRecord.where(user_id: @summary.user_id, work_date: period.range).order(:work_date).to_a
-    stream_csv(MonthlySummaries::Csv::DailyDetailExporter.call(records:, time_zone: current_tenant.time_zone),
+    records = AttendanceRecord.where(user_id: @summary.user_id, work_date: period.range).includes(:work_pattern).order(:work_date).to_a
+    day_types = CompanyCalendarResolver.new(organization: current_tenant).day_types(period.range.first, period.range.last)
+    stream_csv(MonthlySummaries::Csv::DailyDetailExporter.call(records:, time_zone: current_tenant.time_zone, day_types:),
                "daily_detail_#{@summary.user.employee_code}_#{period.label}.csv")
   end
 

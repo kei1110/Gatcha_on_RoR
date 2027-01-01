@@ -73,8 +73,15 @@ module MonthlyAttendanceSummariesHelper
 
   def last_export_note(row)
     at = row.last_export.created_at.in_time_zone(row.summary.organization.time_zone).strftime("%-m/%-d %H:%M")
-    same = row.last_export.note.include?(row.summary.payroll_hours_text)
-    "#{at} に、この社員を入れて出力しています（#{same ? "値は今と同じ" : "値は今と違います: #{row.last_export.note}"}）。二重に取り込まないよう確かめてください"
+    "#{at} に、この社員を入れて出力しています（#{last_export_comparison(row.last_export.note, row.summary)}）。二重に取り込まないよう確かめてください"
+  end
+
+  # 監査の note は読み取って使わない決まりだが、前回の値との比較だけは、固定の文が含まれるかで見る
+  def last_export_comparison(note, summary)
+    return "値は今と違います: #{note}" unless note.include?(summary.payroll_hours_text)
+    return "時間は今と同じ。遅刻・早退の回数は記録されていません" unless note.match?(/遅刻 \d+ 回/) # 回数を残す前の監査
+
+    note.include?(summary.late_early_counts_text) ? "値は今と同じ" : "値は今と違います: #{note}"
   end
 
   # 勤務パターンが未割当で退勤済みの日は、前の期の締めや在籍によらず、人事が計算に入れられる。

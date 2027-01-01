@@ -13,7 +13,7 @@ module MonthlySummaries
       # 前の期の日は、週 40 時間を超えた分だけがこの期に入る。その日の労働時間は前の期の行に入る
       def own_dates = dates.select { summary.period.range.cover?(_1) }
       def previous_dates = dates - own_dates
-      def fingerprint = [ summary.id, summary.status, blocked_reason, dates, uncounted_dates, summary.payroll_hours, current, without, last_export&.id ]
+      def fingerprint = [ summary.id, summary.status, blocked_reason, dates, uncounted_dates, summary.payroll_hours, summary.late_early_counts_text, current, without, last_export&.id ]
     end
 
     def self.call(summaries:, previous_rows:) = new(summaries, previous_rows).call
