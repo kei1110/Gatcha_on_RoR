@@ -3,6 +3,7 @@
 module AttendanceAnomalies
   # 日次バッチの検知オーケストレーター（設計 §4・§10・§11）。with_tenant 前提（fail-closed）。
   # pass 1: 前日分を検知（退勤忘れ即時通知 / 休暇申請中無打刻 即時通知 / 欠勤候補 upsert）
+  #         夜勤の退勤忘れだけは前々日分を見る（前日の夜勤は、実行する 2:00 にはまだ勤務中のため）
   # pass 2: 既存候補を走査（AR/LR 出現で resolve・本人稼働日 run で notify-once）
   # 純粋判定は Detector（PORO）へ委譲（§10③）。副作用オーケストレーションに専念。
   class Detect
@@ -20,6 +21,7 @@ module AttendanceAnomalies
       raise ActsAsTenant::Errors::NoTenantSet, "Detect は with_tenant 内で呼ぶこと（§3.6）" if @org.nil?
 
       detect_prev_day
+      detect_night_shift
       process_candidates
       nil
     end
@@ -44,6 +46,22 @@ module AttendanceAnomalies
         report(e, "detect_prev_day user_id=#{user.id}")
       end
       upsert_candidates(rows)
+    end
+
+    # 前々日に始まった夜勤の退勤忘れ（SPEC §6.8）。夜勤かどうかは、記録に写された勤務パターンで決める。
+    # 退勤時刻を申請中の人には送らない。欠勤候補は前日分で見終えているので、ここでは見ない
+    def detect_night_shift
+      AttendanceRecord.working_within(@date.prev_day..@date.prev_day)
+                      .where(work_pattern_id: WorkPattern.where(night_shift: true).select(:id), user_id: User.active.select(:id))
+                      .includes(:user).find_each do |record|
+        notify_night_shift_clock_out_missing(record) unless clock_out_requested?(record)
+      rescue StandardError => e
+        report(e, "detect_night_shift record_id=#{record.id}")
+      end
+    end
+
+    def clock_out_requested?(record)
+      ClockChangeRequest.exists?(attendance_record: record, approval_status: :applying, change_type: %i[clock_out both])
     end
 
     def clock_out_missing?(attendance_record)
@@ -136,6 +154,28 @@ module AttendanceAnomalies
         title: "退勤打刻がありません",
         body: "#{@date} の退勤打刻が記録されていません。退勤時刻の打刻変更申請をご確認ください。"
       )
+    end
+
+    # 翌々日には退勤も代理退勤も打てないので、打刻変更だけを案内する。締めた期は、差し戻すまで申請できない（§6.7）
+    def notify_night_shift_clock_out_missing(record)
+      Notifier.call(
+        target_user: record.user, priority: :reference, source_type: :clock_out_missing,
+        title: "退勤打刻がありません",
+        body: "#{record.work_date} の退勤打刻が記録されていません。#{night_shift_guidance(record)}"
+      )
+    end
+
+    def night_shift_guidance(record)
+      user = record.user
+      approver = user.manager_id ? "上長か人事" : "人事"
+      label = AttendancePeriod.containing(organization: @org, date: record.work_date).label
+      if MonthlySummaries::ClosingLock.locked?(user:, dates: [ record.work_date ])
+        "#{label} の締めを提出したあとのため、いまは打刻変更を申請できません。#{approver}に差戻しを依頼してください。" \
+          "差し戻されたら、実際に退勤した時刻で打刻変更を申請し、承認されてから再提出してください。"
+      else
+        "実際に退勤した時刻での打刻変更を、#{label} の締めを提出する前に申請してください。" \
+          "提出したあとは申請できないので、そのときは#{approver}に差戻しを依頼してください。"
+      end
     end
 
     def notify_leave_pending(user)

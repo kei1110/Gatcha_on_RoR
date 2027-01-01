@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# ディスパッチャの子（設計 §4.1・§3.6・§11⑪）。with_tenant で当該テナントの前日分を検知し、
+# ディスパッチャの子（設計 §4.1・§3.6・§11⑪）。with_tenant で当該テナントの前日分（夜勤の退勤忘れは前々日分）を検知し、
 # 前日を含む締め期間のサマリ行を用意する（SPEC §13.4）。
 class DailyAttendanceTenantJob < ApplicationJob
   def perform(organization_id)
