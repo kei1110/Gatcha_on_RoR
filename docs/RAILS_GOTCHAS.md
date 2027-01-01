@@ -387,6 +387,15 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 
 ---
 
+### 問い合わせの数を比べる spec で、基準を 1 人にすると N+1 でなくても増える（4-3b-1・verified 2027-01-01）
+
+- **WHAT**: 社員 1 人のときと 4 人のときで SQL の数を比べたら、一括で読んでいるのに 1 本増えた
+- **WHY**: 同じリクエストで `users` を 2 か所から先読みすると、1 人のときは 2 つの SQL が同じ文になり、2 本目がクエリキャッシュに当たる（`payload[:cached]` で除いている）。2 人以上では片方だけ対象が違い、別の SQL になる
+- **HOW**: 増やす人数を 5 人以上にし、「基準 + 定数以下」で比べる。1 人ごとに 1 本増える N+1 なら、それでも落ちる（先読みを外して落ちることを確かめる）
+- verified: Rails 8.1 / 2027-01-01
+
+---
+
 ### `.includes(:user)` は孫関連（`user.organization`）を preload しない — ループ内で辿ると N+1（4-2c-3b・verified 2026-07-23）
 
 - **WHAT**: `AttendanceRecord.absent.includes(:user)` した collection を view でループし、helper が `record.user.organization` を辿った。`includes(:user)` は `user` までしか eager load せず `user.organization`（孫）は各 record で lazy に引かれるため、distinct user 数に比例した SELECT が飛ぶ。コメントに「純計算・DB を叩かない」と書いていたが実態は N+1

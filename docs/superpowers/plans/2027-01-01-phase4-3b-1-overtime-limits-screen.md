@@ -26,13 +26,13 @@ OvertimeLimitsController ─→ Compliance::OvertimeLimits（読む期・対象�
 
 ## Task
 
-- [ ] **1. `Calculate` に記録を渡す**: 渡されたら、文脈・社員・記録の組織を `initialize` で確かめる。読むときの確認は残す
-- [ ] **2. `PeriodFigures`**: 確定値・漏れを足した値・休憩を引かない値を、2 系統それぞれで返す。フレックスの総枠、期末の週、期初の週、申請のない法定休日、混在、未割当
-- [ ] **3. `Compliance::OvertimeJudgement`**: 7 つの判定・理由・数値。境界（直前・ちょうど・直後）と 2〜6 か月の窓
-- [ ] **4. `Compliance::OvertimeLimits`**: 対象者、読む期、勤務中、計算の失敗、クエリ数。設計 §6 の 35 行をここで spec にする
-- [ ] **5. 画面**: ポリシー・コントローラ・ビュー・メニュー。request spec
-- [ ] **6. 守りを 1 つずつ壊し、spec が落ちることを確かめる**
-- [ ] **7. 速さを設計 §4.3 と同じ条件で測る**
-- [ ] **8. ブラウザで見る**（使い捨ての DB・PC と狭い幅）
-- [ ] **9. 文書**: SPEC・ROADMAP・社労士確認・RAILS_GOTCHAS・RULE_CHANGE_LOG
+- [x] **1. `Calculate` に記録を渡す**: 渡されたら、文脈・社員・記録の組織を `initialize` で確かめる。読むときの確認は残す
+- [x] **2. `PeriodFigures`**: 確定値・漏れを足した値・休憩を引かない値を、2 系統それぞれで返す。フレックスの総枠、期末の週、期初の週、申請のない法定休日、混在、未割当
+- [x] **3. `Compliance::OvertimeJudgement`**: 7 つの判定・理由・数値。境界（直前・ちょうど・直後）と 2〜6 か月の窓
+- [x] **4. `Compliance::OvertimeLimits`**: 対象者、読む期、勤務中、計算の失敗、クエリ数。設計 §6 の 35 行をここで spec にする
+- [x] **5. 画面**: ポリシー・コントローラ・ビュー・メニュー。request spec
+- [x] **6. 守りを 1 つずつ壊し、spec が落ちることを確かめる**
+- [x] **7. 速さを設計 §4.3 と同じ条件で測る**
+- [x] **8. ブラウザで見る**（使い捨ての DB・PC と狭い幅）
+- [x] **9. 文書**: SPEC・ROADMAP・社労士確認・RAILS_GOTCHAS・RULE_CHANGE_LOG
 - [ ] **10. `/preflight` と全件の rspec、レビュー、直した差分の再レビュー**
