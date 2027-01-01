@@ -17,7 +17,7 @@ Salesforce 2GP 勤怠パッケージ「Gatcha」を **Ruby on Rails 8 マルチ�
 - [docs/SPEC.md](docs/SPEC.md) — 仕様の single source of truth（§0〜§16・多視点レビュー反映・原典照合済み・SF 知識なしで自立）。コードの置き場所は §2.3
 - [docs/ROADMAP.md](docs/ROADMAP.md) — 進行管理の SSOT（フェーズ→スライス分解・現在地・1 スライス = 1 PR）
 - [docs/RAILS_GOTCHAS.md](docs/RAILS_GOTCHAS.md) — 実際に踏んだ/仕留めた罠台帳（WHAT/WHY/HOW・verified 日付き）。**計画とレビューのプロンプトに注入し、新しい罠は修正と同じ PR で追記**
-- [docs/DEVELOPMENT_WORKFLOW.md](docs/DEVELOPMENT_WORKFLOW.md) — 開発の進め方の規約（流れの選び方・規則を変えるとき・レビューの規約・サブエージェントへの渡し方）。規則を変えたときの記録は [docs/RULE_CHANGE_LOG.md](docs/RULE_CHANGE_LOG.md)
+- [docs/DEVELOPMENT_WORKFLOW.md](docs/DEVELOPMENT_WORKFLOW.md) — 開発の進め方の規約（流れの選び方・規則を変えるとき・レビューの規約・サブエージェントへの渡し方）。実測の記録は [docs/RULE_CHANGE_LOG.md](docs/RULE_CHANGE_LOG.md)
 - [docs/LABOR_LAW_REVIEW_NOTES.md](docs/LABOR_LAW_REVIEW_NOTES.md) — 社労士確認事項（解釈・運用判断）。**追記前に `grep -n "^### #"` と冒頭テーブルの両方で最大番号を確認**（番号は二段構えで衝突しやすい）。条文を根拠に引くときは「その条文が実際に命じている内容」を原典で確認する
 - [docs/LABOR_LAW_REVIEW_REPORT.md](docs/LABOR_LAW_REVIEW_REPORT.md) — ChatGPT deep-research による社労士チェックリスト検証報告（2026-06-13・原典再照合の入力資料。確定結論は LABOR_LAW_REVIEW_NOTES.md が正）
 - [docs/MCP_SETUP.md](docs/MCP_SETUP.md) — MCP サーバー設定と有効化手順
