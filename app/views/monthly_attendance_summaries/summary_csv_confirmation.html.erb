@@ -50,8 +50,23 @@
       </ul>
     </div>
   <% end %>
+  <% can_select = policy(MonthlyAttendanceSummary).backfilled_summary_csv? %>
+  <% if @backfilled.any? %>
+    <%= render "backfilled_rows", rows: @backfilled, can_select:, previous_gap_dates: @previous_gap_dates, uncounted_dates: @uncounted_dates %>
+  <% end %>
   <div class="mt-6 flex flex-wrap items-center gap-4">
-    <%= link_to "このまま CSV をダウンロード", summary_csv_monthly_attendance_summaries_path(year_month: @year_month, confirmed: @confirmation), data: { turbo: false }, class: "rounded border border-gray-300 px-4 py-2 text-gray-700 hover:bg-gray-100" %>
+    <% if can_select && @backfilled.any?(&:selectable?) %>
+      <%= form_with url: backfilled_summary_csv_monthly_attendance_summaries_path, data: { turbo: false }, id: "backfilled-csv-form" do |f| %>
+        <%= hidden_field_tag :year_month, @year_month, id: nil %>
+        <%= hidden_field_tag :confirmed, @confirmation, id: nil %>
+        <%= f.submit "印を付けた社員を含めて CSV をダウンロード", name: nil, class: "rounded border border-gray-300 px-4 py-2 text-gray-700 hover:bg-gray-100" %>
+      <% end %>
+    <% end %>
+    <% if @plain.any? %>
+      <%= link_to @backfilled.any? ? "#{@backfilled.size} 人の行を除いて CSV をダウンロード" : "このまま CSV をダウンロード", summary_csv_monthly_attendance_summaries_path(year_month: @year_month, confirmed: @confirmation), data: { turbo: false }, class: "rounded border border-gray-300 px-4 py-2 text-gray-700 hover:bg-gray-100" %>
+    <% else %>
+      <p class="text-sm text-gray-600">ほかに出力できる社員はいません</p>
+    <% end %>
     <%= link_to "月次締めへ戻る", monthly_attendance_summaries_path, class: "text-blue-600 hover:underline" %>
   </div>
 </div>

@@ -22,6 +22,7 @@ class MonthlyAttendanceSummariesController < ApplicationController
     @previous = policy_scope(MonthlyAttendanceSummary).find_by(user_id: @summary.user_id, year_month: @period.prev.label)
     @uncounted = @summary.user.attendance_records.uncounted.where(work_date: @period.range).order(:work_date).to_a
     @previous_gaps = previous_gaps(@summary)
+    @backfilled_dates = @summary.user.attendance_records.backfilled.where(work_date: @period.week_window).order(:work_date).pluck(:work_date)
     @open_record = MonthlySummaries::Submit.open_record(user: @summary.user, period: @period)
     # 差戻し中は、提出できない上長にも見せる。まだ退勤を打てる日は、提出する人には下の案内で別に示す
     @uncounted -= [ @open_record ] if @summary.deferred? && policy(@summary).submit?
@@ -85,17 +86,28 @@ class MonthlyAttendanceSummariesController < ApplicationController
 
   def summary_csv
     authorize MonthlyAttendanceSummary, :summary_csv?
-    period = AttendancePeriod.new(organization: current_tenant, year_month: params[:year_month])
-    # 前の期を先に読む。間に前の期が再提出されても、「前の期が未提出」か「印あり」のどちらかで見つかる
-    previous_rows = policy_scope(MonthlyAttendanceSummary).where(year_month: period.prev.label).to_a
-    # 集計中の行は値が未計算（0）ゆえ給与用 CSV に出さない（日次バッチが全員分を作る・§13.4）
-    summaries = policy_scope(MonthlyAttendanceSummary).where.not(status: :aggregating)
-                  .where(year_month: period.label).includes(:user, organization: :organization_setting).order(:user_id).to_a
-    @year_month = period.label
-    return render(:summary_csv_confirmation) unless csv_confirmed?(summaries, previous_rows)
+    load_summary_csv_rows
+    return render(:summary_csv_confirmation) unless csv_confirmed? && (@plain.any? || @backfilled.empty?)
 
-    stream_csv(MonthlySummaries::Csv::SummaryExporter.call(summaries:),
-               "monthly_summary_#{period.label}.csv")
+    stream_summary_csv(@plain)
+  rescue ArgumentError
+    head :bad_request
+  end
+
+  # 後から計算に入れた日のある行を、選んだ分だけ入れて出力する。選択は保存しない（出力のたびに選ぶ）
+  def backfilled_summary_csv
+    authorize MonthlyAttendanceSummary, :backfilled_summary_csv?
+    load_summary_csv_rows
+    return reject_csv("確認したあとで内容が変わりました。もう一度確かめて、印を付け直してください") unless params[:confirmed] == @confirmation
+
+    ids = Array(params[:summary_ids]).compact_blank.map { _1.to_s.to_i }.uniq
+    return reject_csv("CSV に入れる社員に印を付けてください") if ids.empty?
+
+    selected = @backfilled.select { _1.selectable? && ids.include?(_1.summary.id) }
+    return reject_csv("CSV に入れられない社員が含まれています") unless selected.size == ids.size
+
+    MonthlySummaries::RecordBackfilledExport.call(actor: current_user, rows: selected) # 出力より先に commit する
+    stream_summary_csv((@plain + selected.map(&:summary)).sort_by(&:user_id))
   rescue ArgumentError
     head :bad_request
   end
@@ -110,20 +122,48 @@ class MonthlyAttendanceSummariesController < ApplicationController
 
   private
 
+  # 出力する行は、確認の判定と同じ配列から作る（読み直すと、判定と違う値が出得る）
+  def load_summary_csv_rows
+    period = AttendancePeriod.new(organization: current_tenant, year_month: params[:year_month])
+    # 前の期を先に読む。間に前の期が再提出されても、「前の期が未提出」か「印あり」のどちらかで見つかる
+    previous_rows = policy_scope(MonthlyAttendanceSummary).where(year_month: period.prev.label).to_a
+    # 集計中の行は値が未計算（0）ゆえ給与用 CSV に出さない（日次バッチが全員分を作る・§13.4）
+    summaries = policy_scope(MonthlyAttendanceSummary).where.not(status: :aggregating)
+                  .where(year_month: period.label).includes(:user, organization: :organization_setting).order(:user_id).to_a
+    @year_month = period.label
+    backfilled = MonthlySummaries::BackfilledRows.call(summaries:, previous_rows:)
+    @backfilled = backfilled.values
+    @plain = summaries.reject { backfilled.key?(_1.id) }
+    flag_rows(summaries, previous_rows)
+  end
+
   # 古い値のまま給与計算へ渡さないよう、該当者がいれば氏名を示して確認を挟む（列は変えない・SPEC §6.4）。
   # 確認した顔ぶれが出力までに変わったら、もう一度確認する
-  def csv_confirmed?(summaries, previous_rows)
-    @deferred, closed = summaries.partition(&:deferred?)
+  # 後から計算に入れた日のある行は別の枠で示すので、ほかの枠には出さない（漏れの日付は、その枠の中に添える）
+  def flag_rows(summaries, previous_rows)
+    @deferred, closed = @plain.partition(&:deferred?)
     @outdated, rest = closed.partition(&:recalculation_needed?)
     @unsettled = unsettled(rest, previous_rows:)
     # ほかの枠と重なっても示す（別の理由で、直し方も違う）
     @uncounted_dates = uncounted_dates(summaries)
-    @uncounted = summaries.select { @uncounted_dates.key?(_1.id) }
+    @uncounted = @plain.select { @uncounted_dates.key?(_1.id) }
     @previous_gap_dates = MonthlySummaries::PreviousPeriodGaps.call(summaries:).transform_values { |records| records.map(&:work_date) }
-    @previous_gapped = summaries.select { @previous_gap_dates.key?(_1.id) }
-    flagged = [ @deferred, @outdated, @unsettled ].map { |rows| rows.map(&:id) } + [ @uncounted_dates.to_a, @previous_gap_dates.to_a ]
+    @previous_gapped = @plain.select { @previous_gap_dates.key?(_1.id) }
+    flagged = [ @deferred, @outdated, @unsettled ].map { |rows| rows.map(&:id) } +
+              [ @uncounted_dates.to_a, @previous_gap_dates.to_a, @backfilled.map(&:fingerprint) ]
+    @nothing_to_confirm = flagged.all?(&:empty?)
     @confirmation = Digest::SHA256.hexdigest(flagged.to_json)
-    flagged.all?(&:empty?) || params[:confirmed] == @confirmation
+  end
+
+  def csv_confirmed? = @nothing_to_confirm || params[:confirmed] == @confirmation
+
+  def reject_csv(message)
+    flash.now[:alert] = message
+    render :summary_csv_confirmation, status: :unprocessable_entity
+  end
+
+  def stream_summary_csv(summaries)
+    stream_csv(MonthlySummaries::Csv::SummaryExporter.call(summaries:), "monthly_summary_#{@year_month}.csv")
   end
 
   def previous_gaps(summary) = MonthlySummaries::PreviousPeriodGaps.call(summaries: [ summary ]).fetch(summary.id, [])

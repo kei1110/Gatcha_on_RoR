@@ -170,15 +170,26 @@ RSpec.describe "前の期に集計に入っていない日があるときの、�
       expect(text("#previous-gap-warning")).to include("このシステムでは入れられません", "その日を入れてこの期の総残業を計算し直し")
       expect(text("#previous-gap-warning")).not_to include("先に前の期を直して")
 
-      in_org { member.update!(active: true) }
-      work(member, "07-31", work_pattern: nil)
-      show(august)
-      expect(text("#previous-gap-warning")).to include("勤務パターンが未割当", "2026-07 の日別明細 CSV", "その日を入れてこの期の総残業を計算し直し")
-      expect(text("#previous-gap-warning")).not_to include("先に前の期を直して")
-
-      work(member, "07-30", done: false)
+      work(member, "07-30", work_pattern: nil)
       show(august)
       expect(text("#previous-gap-warning")).to include("先に前の期を直して", "画面から直せない日（2026-07-31）は、前の期を直したあとで、")
+    end
+
+    it "勤務パターンが未割当の日は、退職者でも、人事が計算に入れられると示す" do
+      work(member, "07-31", work_pattern: nil)
+      july = close("07")
+      august = close("08")
+      in_org { member.update!(active: false) }
+      show(august)
+      expect(text("#previous-gap-warning")).to include("上長か人事が 2026-07 を差し戻してから", "人事に、社員詳細で計算に入れるよう依頼", "先に前の期を直して")
+      expect(text("#previous-gap-warning")).not_to include("計算し直し")
+      show(august, as: hr)
+      expect(text("#previous-gap-warning")).to include("割当がなければ割り当ててから計算に入れてください")
+
+      in_org { july.destroy! }
+      show(august)
+      expect(text("#previous-gap-warning")).to include("この期を自動で照合します")
+      expect(text("#previous-gap-warning")).not_to include("自動では照合されません")
     end
 
     it "前の期の締めがない退職者は、計算できていない日も直せないと示し、記録された時刻を出す" do
@@ -268,11 +279,10 @@ RSpec.describe "前の期に集計に入っていない日があるときの、�
     end
   end
 
-  # 7/31（未割当・実際は 8h）は一度も入っていない。7/30 を 8h → 4h に正しく直すと、8 月は 8h → 4h に減る。
+  # 7/31（退職者の退勤忘れ・実際は 8h）は一度も入っていない。7/30 を 8h → 4h に正しく直すと、8 月は 8h → 4h に減る。
   # 正しい値は 4 + 8 = 12h。締めた 8h に戻す案内も、8h に足す案内も誤りになる
   it "前の期のほかの日を直して総残業が減ったときも、締めた値を基準に補わせない" do
     work(member, "07-26")
-    work(member, "07-31", work_pattern: nil)
     july = submit("07")
     august = submit("08")
     expect(august.total_overtime_hours).to eq(8)
@@ -281,6 +291,7 @@ RSpec.describe "前の期に集計に入っていない日があるときの、�
     in_org { record.update!(clock_out: record.clock_in + 5.hours); Clockings::Recalculate.call(record:) }
     submit("07")
     expect(in_org { august.reload.current_overtime_hours }).to eq(4)
+    in_org { member.update!(active: false) }
     show(august)
     expect(text("#previous-gap-warning")).to include("その日を入れてこの期の総残業を計算し直し", "CSV の値との差", "重ねて数えません", "月 60 時間を超える分")
     expect(text("#previous-gap-warning")).not_to match(/控え|8\.0 時間/)
@@ -288,17 +299,17 @@ RSpec.describe "前の期に集計に入っていない日があるときの、�
     expect(in_org { august.reload.current_overtime_hours }).to eq(12)
   end
 
-  # 7/26（日）〜29・8/1 は各 8h、7/30 は退勤忘れ、7/31 は勤務パターン未割当。7/30 を直すと、8 月は 0h → 8h になる
+  # 7/26（日）〜29・8/1 は各 8h、7/30 と 7/31 は退勤忘れ。7/30 だけを直して退職すると、8 月は 0h → 8h になる
   it "直せない日が残っても、締めた値のほうが少なければ、差戻しと再提出を案内する" do
     work(member, "07-26")
     work(member, "07-30", done: false)
-    work(member, "07-31", work_pattern: nil)
     july = submit("07")
     august = submit("08")
     expect(august.total_overtime_hours).to eq(0)
     in_org { MonthlySummaries::Defer.call(summary: july, reason: "直す") }
     work(member, "07-30")
     submit("07")
+    in_org { member.update!(active: false) }
     show(august)
     expect(text("#outdated-warning")).to include("0.0 時間", "8.0 時間", "差し戻して再提出すると更新されますが")
     expect(text("#previous-gap-warning")).to include("2026-07-31", "少ない可能性")

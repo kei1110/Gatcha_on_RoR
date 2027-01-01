@@ -1,0 +1,25 @@
+<% if @unassigned_days.any? %>
+  <section id="unassigned-days" class="mt-8 max-w-2xl">
+    <h3 class="text-base font-bold">勤務パターンが未割当のまま打刻した日</h3>
+    <p class="mt-2 text-sm text-gray-600">労働時間が計算されておらず、月次の集計に入っていません。その日に有効な割当があれば、計算に入れられます。締めを提出する前に、古い日から済ませてください。</p>
+    <%= form_with url: new_admin_user_pattern_backfill_path(@user), method: :get, class: "mt-3" do |f| %>
+      <table class="w-full text-left text-sm">
+        <thead><tr class="border-b"><th class="py-1"></th><th>勤務日</th><th>出勤</th><th>退勤</th><th>割当</th></tr></thead>
+        <tbody>
+          <% @unassigned_days.each do |row| %>
+            <tr class="border-b align-top">
+              <td class="py-1"><%= check_box_tag "dates[]", row.record.work_date, false, id: "backfill_#{row.record.work_date}" if row.eligible? %></td>
+              <td class="whitespace-nowrap pr-3"><%= label_tag "backfill_#{row.record.work_date}", row.record.work_date %></td>
+              <td class="whitespace-nowrap pr-3"><%= backfill_time(row.record.clock_in, @user) %></td>
+              <td class="whitespace-nowrap pr-3"><%= row.record.clock_out ? backfill_time(row.record.clock_out, @user) : "未入力" %></td>
+              <td><%= row.eligible? ? row.pattern.name : backfill_blocked_note(row) %></td>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+      <% if @unassigned_days.any?(&:eligible?) %>
+        <%= f.submit "選んだ日の計算結果を確かめる", name: nil, class: "mt-3 rounded border px-4 py-2 text-sm" %>
+      <% end %>
+    <% end %>
+  </section>
+<% end %>

@@ -1,15 +1,18 @@
 # frozen_string_literal: true
 
 module MonthlyAttendanceSummariesHelper
+  PAYROLL_HOUR_LABELS = { total_work_hours: "総労働", total_overtime_hours: "総残業", overtime_hours_over_60: "60h 超",
+                          holiday_work_hours: "法定休日労働", total_deep_night_hours: "深夜" }.freeze
+
   # 集計に入らない日（AttendanceRecord.uncounted）の理由と直し方。見る人にできない操作は案内しない。
   # summary はその日が属する期の締め（行がなければ nil）。次の期の画面にも出すので、どの期の操作かを月で示す
   def uncounted_note(record, summary)
     case record.uncounted_reason
     when :clock_out_missing
       "退勤が未入力。#{clock_out_missing_fix(record, summary)}" \
-        "#{"。勤務パターンも未割当のため、退勤時刻を入れても集計に入りません" if record.work_pattern_id.nil?}"
+        "#{"。勤務パターンも未割当のため、退勤時刻が入ったあとで、人事が社員詳細で計算に入れる必要があります" if record.work_pattern_id.nil? && record.user.active?}"
     when :pattern_unassigned
-      "勤務パターンが未割当のため計算できません。差し戻しても直りません。#{recorded_times(record, summary)}"
+      "勤務パターンが未割当のため計算できていません。#{pattern_unassigned_fix(summary)}"
     when :not_calculated
       "労働時間を計算できていません。#{not_calculated_fix(record, summary)}"
     end
@@ -20,7 +23,7 @@ module MonthlyAttendanceSummariesHelper
   def previous_gap_guidance(records, summary, previous)
     fixable, unfixable = records.partition { gap_fixable?(_1, previous) }
     [
-      (previous_gap_fix(summary, previous) if fixable.any?),
+      (previous_gap_fix(fixable, summary, previous) if fixable.any?),
       ("#{"画面から直せない日（#{unfixable.map(&:work_date).join("、")}）は、前の期を直したあとで、" if fixable.any?}" \
         "#{unfixable_gap_guidance(summary)}" if unfixable.any?)
     ].compact
@@ -34,10 +37,49 @@ module MonthlyAttendanceSummariesHelper
     end
   end
 
+  # 月次 CSV の確認画面で、後から計算に入れた日のある行に添える注意（MonthlySummaries::BackfilledRows::Row）
+  def backfilled_row_notes(row, previous_gaps:, uncounted:)
+    [
+      (blocked_row_note(row, previous_gaps) unless row.selectable?),
+      ("#{row.uncounted_dates.join("、")} は、いま集計に入っていません（計算に入れたあとで、休暇や打刻の変更がありました）" if row.uncounted_dates.any?),
+      ("出勤したのに集計に入っていない日があります: #{uncounted.join("、")}" if uncounted),
+      ("前の期に集計に入っていない日（#{previous_gaps.join("、")}）があり、総残業が少ない可能性があります" if previous_gaps),
+      (last_export_note(row) if row.last_export)
+    ].compact
+  end
+
   private
 
-  # 前の期の締めがないと再提出で計算し直せず、本人の打刻変更しか手段がない
-  def gap_fixable?(record, previous) = record.uncounted_fixable? && (previous.present? || record.user.active?)
+  def blocked_row_note(row, previous_gaps)
+    case row.blocked_reason
+    when :not_closed then "差戻し中のため、CSV に入れられません。再提出すると選べます"
+    when :unsettled then "前の期が未提出のため、CSV に入れられません。前の期の申請を片付けてから提出してください（人事が代わりに提出できます）"
+    when :mismatch
+      columns = PAYROLL_HOUR_LABELS.select { |column, _| row.summary.payroll_hours[column] != row.current[column] }.values.join("・")
+      fix = previous_gaps ? "差し戻すと正しい時間外まで消えることがあります。締めの詳細の案内を確かめ、入れられないときは、値を確かめて給与計算へ直接入れてください" : "差し戻して再提出すると選べます"
+      "締めの値が現在の記録と違うため（#{columns}）、CSV に入れられません。#{fix}"
+    end
+  end
+
+  def last_export_note(row)
+    at = row.last_export.created_at.in_time_zone(row.summary.organization.time_zone).strftime("%-m/%-d %H:%M")
+    same = row.last_export.note.include?(row.summary.payroll_hours_text)
+    "#{at} に、この社員を入れて出力しています（#{same ? "値は今と同じ" : "値は今と違います: #{row.last_export.note}"}）。二重に取り込まないよう確かめてください"
+  end
+
+  # 勤務パターンが未割当で退勤済みの日は、前の期の締めや在籍によらず、人事が計算に入れられる。
+  # それ以外は、前の期の締めがないと再提出で計算し直せず、本人の打刻変更しか手段がない
+  def gap_fixable?(record, previous)
+    record.uncounted_reason == :pattern_unassigned || (record.uncounted_fixable? && (previous.present? || record.user.active?))
+  end
+
+  def pattern_unassigned_fix(summary)
+    who = current_user.hr_admin? ? "社員詳細で、割当がなければ割り当ててから計算に入れてください" : "人事に、社員詳細で計算に入れるよう依頼してください"
+    if summary.nil? then who
+    elsif summary.closed? then "上長か人事が #{summary.year_month} を差し戻してから計算に入れ、再提出します。#{who}"
+    else "#{summary.year_month} を提出する前に、#{who}"
+    end
+  end
 
   def clock_out_missing_fix(record, summary)
     if !record.user.active? then "退職した社員の退勤時刻は、このシステムでは入れられません"
@@ -63,8 +105,10 @@ module MonthlyAttendanceSummariesHelper
     "出退勤の記録は #{[ record.clock_in, record.clock_out ].map { _1.in_time_zone(zone).strftime("%-m/%-d %H:%M") }.join(" 〜 ")} です"
   end
 
-  def previous_gap_fix(summary, previous)
-    if previous.nil?
+  def previous_gap_fix(records, summary, previous)
+    if previous.nil? && records.all? { _1.uncounted_reason == :pattern_unassigned }
+      summary.closed? ? "計算に入れると、この期を自動で照合します。不一致の警告が出たら、上長か人事が差し戻し、再提出してください" : "先に計算に入れてから、この期を提出してください"
+    elsif previous.nil?
       "前の期の締めがないため、直してもこの期は自動では照合されません。" \
         "#{summary.closed? ? "直したあとで、上長か人事がこの期を差し戻し、再提出してください" : "直してから、この期を提出してください"}"
     elsif summary.closed?

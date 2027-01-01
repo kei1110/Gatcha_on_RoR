@@ -25,6 +25,12 @@
     <%= render "previous_gap_warning", records: @previous_gaps, summary: @summary, previous: @previous %>
   <% end %>
 
+  <% if @backfilled_dates.any? %>
+    <div id="backfilled-days" class="mt-4 rounded border border-gray-300 p-3 text-sm text-gray-700">
+      後から計算に入れた日があります（<%= @backfilled_dates.join("、") %>）。遅刻・早退は判定していません。月次 CSV には、人事が出力のたびに選んだときだけ、この社員の行が入ります。
+    </div>
+  <% end %>
+
   <% if @summary.aggregating? %>
     <p class="mt-4 text-gray-600">集計値は提出時に集計します。提出前の打刻は日別明細 CSV で確認できます。</p>
   <% else %>

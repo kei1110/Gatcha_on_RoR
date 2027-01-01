@@ -24,6 +24,7 @@ Rails.application.routes.draw do
           patch :activate
         end
       end
+      resource :pattern_backfill, only: %i[new create] # 未割当の日を後から計算に入れる（SPEC §6.1）
       resources :leave_balances, only: %i[new create edit update]   # ← 追加（フラット controller）
     end
     resources :work_patterns, except: :destroy do
@@ -88,6 +89,7 @@ Rails.application.routes.draw do
     collection do
       patch :bulk_finalize
       get :summary_csv
+      post :backfilled_summary_csv # 後から計算に入れた日のある行を、選んで入れる（監査を書く）
     end
     member do
       patch :submit

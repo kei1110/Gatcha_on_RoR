@@ -96,6 +96,10 @@ RSpec.describe Notification do
   end
 
   describe "4-2c-3b source_type 追加" do
+    it "pattern_backfilled=10 が append されている" do
+      expect(Notification.source_types["pattern_backfilled"]).to eq(10)
+    end
+
     it "summary_outdated=9 が append されている" do
       expect(Notification.source_types["summary_outdated"]).to eq(9)
     end
