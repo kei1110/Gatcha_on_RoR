@@ -44,8 +44,8 @@ RSpec.describe MonthlySummaries::Csv::DailyDetailExporter do
 
     def punch(from, to, work_pattern: pattern, status: :clocked_out, **attrs)
       zone = ActiveSupport::TimeZone["Tokyo"]
-      create(:attendance_record, user:, work_date: date, status:, work_pattern:, **attrs,
-             clock_in: zone.parse("#{date} #{from}"), clock_out: zone.parse("#{date} #{to}"))
+      create(:attendance_record, user:, work_date: date, status:, work_pattern:,
+             clock_in: zone.parse("#{date} #{from}"), clock_out: zone.parse("#{date} #{to}"), **attrs)
         .tap { Clockings::Recalculate.call(record: _1) }
     end
 
@@ -62,6 +62,7 @@ RSpec.describe MonthlySummaries::Csv::DailyDetailExporter do
       "足りないのは早退分より少ない（#3）" => [ "07:00", "15:00", :clocked_out, %w[7.0 0 180 8.0] ],
       "午後半休は 1 日の半分（#4）" => [ "09:30", "15:00", :afternoon_half, %w[5.0 30 0 4.0] ],
       "午前半休も 1 日の半分（#5b）" => [ "14:00", "18:00", :morning_half, %w[3.5 0 0 4.0] ],
+      "休憩を取らずに短く働いた日も、所定の休憩を引いた値になる（#5c）" => [ "13:00", "18:00", :clocked_out, %w[4.0 240 0 8.0] ],
       "残業した日（#6）" => [ "09:00", "20:00", :clocked_out, %w[10.0 0 0 8.0] ]
     }.each do |name, (from, to, status, expected)|
       it(name) { expect(figures(punch(from, to, status:))).to eq(expected) }
@@ -70,6 +71,8 @@ RSpec.describe MonthlySummaries::Csv::DailyDetailExporter do
     it "遅刻・早退が未確認の日にも所定を出す（#5・#5a）" do
       short = create(:work_pattern, end_time: "17:00", standard_work_hours: 7)
       expect(figures(punch("09:00", "18:00", work_pattern: short, late_early_status: :unconfirmed))).to eq([ "8.0", nil, nil, "7.0" ])
+      record = punch("13:00", "18:00", late_early_status: :unconfirmed, user: create(:user))
+      expect(figures(record)).to eq([ "4.0", nil, nil, "8.0" ])
     end
 
     it "登録された値をそのまま出し、半休の端数は 2 桁に丸める" do
