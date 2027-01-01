@@ -338,7 +338,7 @@ RSpec.describe Clockings::BackfillPattern do
               ActiveRecord::Base.connection.execute("SET LOCAL lock_timeout = '100ms'")
               described_class.call(operator: hr, user:, dates: [ "2026-08-03" ], digest:)
             end
-          end.to raise_error(ActiveRecord::LockWaitTimeout) { |e| expect(e.message).to include("FOR UPDATE").or include(held.class.table_name) }
+          end.to raise_error(ActiveRecord::LockWaitTimeout) { |e| expect(e.sql).to match(/FROM "#{held.class.table_name}".*FOR UPDATE/m) } # 更新まで進んでから待つのでは、古い値で判定している
         end
       end
     end
