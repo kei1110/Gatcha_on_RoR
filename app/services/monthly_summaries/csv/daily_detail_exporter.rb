@@ -33,7 +33,7 @@ module MonthlySummaries
 
       # 計算していない日（未計算・全休・欠勤）は、判定済みに見えないよう空欄にする
       def late_early_status(record)
-        return if record.actual_work_hours.nil?
+        return if record.actual_work_hours.nil? || AttendanceRecord::WORKED_STATUSES.exclude?(record.status)
 
         I18n.t("activerecord.attributes.attendance_record.late_early_statuses.#{record.late_early_status}")
       end

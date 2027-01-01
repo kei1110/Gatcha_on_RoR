@@ -16,8 +16,10 @@ module Clockings
     Day = Data.define(:record_id, :work_date, :clock_in, :clock_out, :status, :pattern_id, :pattern_name,
                       :start_time, :end_time, :break_minutes, :flextime, *HOURS_COLUMNS)
     # before = 一度でも提出した期は締めに保存された値、それ以外は現在の記録から計算した値
-    PeriodChange = Data.define(:label, :before, :after, :saved) do
+    # without_closing = 選んだ日の期が終わっていて、締めの行がない（あとから作られず、CSV にも出ない）
+    PeriodChange = Data.define(:label, :before, :after, :saved, :without_closing) do
       def saved? = saved
+      def without_closing? = without_closing
     end
     Result = Data.define(:days, :periods) do
       # 期の合計は入れない。無関係な日の承認で、やり直しになるため
@@ -77,7 +79,7 @@ module Clockings
       raise NotEligibleError if parsed.empty?
 
       parsed
-    rescue Date::Error
+    rescue ArgumentError # Date::Error の親。128 文字を超える文字列は Date::Error にならない
       raise NotEligibleError
     end
 
@@ -92,7 +94,12 @@ module Clockings
       before = affected_periods.index_with { figures_before(_1) }
       @changes = rows.map { |row| [ row.record.dup, calculate(row) ] }
       Result.new(days: rows.map { day(_1) },
-                 periods: before.map { |period, values| PeriodChange.new(label: period.label, before: values, after: current_figures(period), saved: submitted_before?(period)) })
+                 periods: before.map { |period, values| period_change(period, values) })
+    end
+
+    def period_change(period, before)
+      PeriodChange.new(label: period.label, before:, after: current_figures(period), saved: submitted_before?(period),
+                       without_closing: periods.any? { _1.label == period.label } && period.ended? && !@summaries.key?(period.label))
     end
 
     def periods = @periods ||= @dates.map { BackfillCandidates.period_of(@user, _1) }.uniq(&:label)
@@ -170,9 +177,10 @@ module Clockings
     end
 
     def notification_body(result)
-      days = result.days.map { "#{_1.work_date}（労働時間 #{_1.actual_work_hours} 時間・引いた休憩 #{_1.break_minutes} 分）" }.join("、")
+      days = result.days.map { "#{_1.work_date}（労働時間 #{_1.actual_work_hours} 時間・勤務パターンの休憩 #{_1.break_minutes} 分）" }.join("、")
       "#{@operator.name} さんが次の日を計算に入れました: #{days}。遅刻・早退は判定していません。" \
-        "出退勤の時刻が違うときは打刻変更を申請し、休憩や勤務パターンが違うときは人事へ申し出てください。"
+        "出退勤の時刻が違うときは、その月の締めを提出する前に打刻変更を申請してください（提出後は申請できないので、人事へ申し出てください）。" \
+        "休憩や勤務パターンが違うときも、人事へ申し出てください。"
     end
   end
 end

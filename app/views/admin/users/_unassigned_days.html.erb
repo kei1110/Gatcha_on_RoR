@@ -8,7 +8,7 @@
         <tbody>
           <% @unassigned_days.each do |row| %>
             <tr class="border-b align-top">
-              <td class="py-1"><%= check_box_tag "dates[]", row.record.work_date, false, id: "backfill_#{row.record.work_date}" if row.eligible? %></td>
+              <td class="py-1 pr-3"><%= check_box_tag "dates[]", row.record.work_date, false, id: "backfill_#{row.record.work_date}" if row.eligible? %></td>
               <td class="whitespace-nowrap pr-3"><%= label_tag "backfill_#{row.record.work_date}", row.record.work_date %></td>
               <td class="whitespace-nowrap pr-3"><%= backfill_time(row.record.clock_in, @user) %></td>
               <td class="whitespace-nowrap pr-3"><%= row.record.clock_out ? backfill_time(row.record.clock_out, @user) : "未入力" %></td>

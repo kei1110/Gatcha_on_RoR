@@ -3,7 +3,7 @@
   <p>まだ何も変わっていません。次の勤務パターンで労働時間を計算します。</p>
   <div class="mt-3 overflow-x-auto">
     <table id="backfill-days" class="w-full text-left">
-      <thead><tr class="border-b"><th class="py-1">勤務日</th><th>出勤</th><th>退勤</th><th>勤務パターン</th><th>引く休憩</th><th>実労働</th><th>時間外</th><th>深夜</th></tr></thead>
+      <thead><tr class="border-b"><th class="py-1">勤務日</th><th>出勤</th><th>退勤</th><th>勤務パターン</th><th>パターンの休憩</th><th>実労働</th><th>時間外</th><th>深夜</th></tr></thead>
       <tbody>
         <% @result.days.each do |day| %>
           <tr class="border-b">
@@ -25,6 +25,9 @@
       <li>実行すると、画面からは取り消せません。勤務パターンと時刻を確かめてください</li>
       <li>遅刻・早退は判定しません。日別明細 CSV では「未確認」になります</li>
       <li>この日の分を手で計算して支払い済みでないか確かめてください。影響する期の月次 CSV では、この社員の行を既定で外し、出力のたびに入れるかを選びます</li>
+      <% if (missing = @result.periods.select(&:without_closing?)).any? %>
+        <li><strong><%= missing.map(&:label).join("、") %> は締めがないため、この期の労働時間は CSV に出ません。</strong>支払いが済んでいなければ、人事が給与計算へ直接入れてください</li>
+      <% end %>
       <% if (zero = @result.days.select { _1.actual_work_hours.zero? }).any? %>
         <li><%= zero.map(&:work_date).join("、") %> は、休憩を引くと労働時間が 0 時間になります</li>
       <% end %>

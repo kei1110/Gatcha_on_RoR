@@ -112,7 +112,7 @@ RSpec.describe "後から計算に入れた日のある月次 CSV", type: :reque
     it "前の期が未提出" do
       summary = submit(member, "2026-08")
       in_org { create(:monthly_attendance_summary, user: member, year_month: "2026-07") }
-      expect_blocked(summary, "前の期が未提出", "人事が代わりに提出")
+      expect_blocked(summary, "前の期が未提出か差戻し中", "人事が代わりに提出")
     end
   end
 
@@ -123,7 +123,78 @@ RSpec.describe "後から計算に入れた日のある月次 CSV", type: :reque
     end
     submit(member, "2026-08")
     confirm
-    expect(box.text).to include("2026-07-31、2026-08-03")
+    expect(box.text).to include("2026-07-31、2026-08-03", "2026-07-31 は前の期（2026-07）の日です", "その日の労働時間は 2026-07 の締めの行に入ります")
+    get monthly_attendance_summary_path(in_org { MonthlyAttendanceSummary.find_by(user: member) }), headers: headers
+    expect(page.at_css("#backfilled-days").text).to include("2026-07-31 は前の期（2026-07）の日です")
+  end
+
+  it "この期の日だけなら、前の期の注意は出さない" do
+    submit(member, "2026-08")
+    confirm
+    expect(box.text).not_to include("前の期（")
+  end
+
+  # 前の期に締めの行がなく、当期の行はまだ古い値。読む順を逆にすると、どの確認にもかからず CSV に出る
+  it "読んでいる間に計算に入れられても、確認なしで古い値を出さない" do
+    in_org do
+      AttendanceRecord.where(user: member, work_date: "2026-08-03").update_all(late_early_status: 0)
+      %w[2026-07-27 2026-07-28 2026-07-29 2026-07-30 2026-08-01].each { punch(member, _1, work_pattern: pattern) } # 7/31 が入ると週 40 時間を超える
+      punch(member, "2026-07-31")
+      submit(member, "2026-08")
+    end
+    allow(MonthlySummaries::BackfilledRows).to receive(:call).and_wrap_original do |original, **args|
+      original.call(**args).tap { backfill("2026-07-31") }
+    end
+    confirm
+    expect(csv?).to be(false)
+    expect(response.body).to include("2026-07-31")
+  end
+
+  it "別の組織の締めの id が混ざると拒み、監査も残さない" do
+    summary = submit(member, "2026-08")
+    foreign = ActsAsTenant.with_tenant(create(:organization)) { create(:monthly_attendance_summary, year_month: "2026-08") }
+    confirm
+    export([ summary.id, foreign.id ])
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(in_org { AttendanceHistory.backfilled_summary_exported }).to be_empty
+  end
+
+  it "対象月の書式が不正なら 400。組織の取り違えは 400 に紛れさせない" do
+    confirm("2026-8")
+    expect(response).to have_http_status(:bad_request)
+    export([ 1 ], confirmed: "x", month: "x")
+    expect(response).to have_http_status(:bad_request)
+    allow(MonthlySummaries::BackfilledRows).to receive(:call).and_raise(ArgumentError, "締めの組織の with_tenant 内で呼ぶこと")
+    expect { confirm }.to raise_error(ArgumentError, /with_tenant/)
+  end
+
+  it "service は、別の組織の文脈と、別の組織の人事を拒む" do
+    summary = submit(member, "2026-08")
+    rows = in_org { MonthlySummaries::BackfilledRows.call(summaries: [ summary ], previous_rows: []).values }
+    other_org = create(:organization)
+    ActsAsTenant.with_tenant(other_org) do
+      expect { MonthlySummaries::BackfilledRows.call(summaries: [ summary ], previous_rows: []) }.to raise_error(ArgumentError, /with_tenant/)
+      expect { MonthlySummaries::RecordBackfilledExport.call(actor: create(:user, :hr_admin), rows:) }.to raise_error(Pundit::NotAuthorizedError, /別の組織/)
+    end
+    expect { MonthlySummaries::RecordBackfilledExport.call(actor: manager, rows:) }.to raise_error(Pundit::NotAuthorizedError, /人事だけ/)
+  end
+
+  it "計算に入れた日が全休になれば、日別明細の「遅刻早退の確認」は空欄にする（D5）" do
+    summary = submit(member, "2026-08")
+    in_org { AttendanceRecord.find_by(user: member, work_date: "2026-08-03").update!(status: :on_leave, leave_type: create(:leave_type)) }
+    sign_in hr
+    get detail_csv_monthly_attendance_summary_path(summary), headers: headers
+    expect(response.body.split("\r\n")[1]).to end_with(",")
+  end
+
+  it "締めの詳細から、人事だけが社員詳細の未割当の日へ移れる" do
+    in_org { punch(member, "2026-08-05") }
+    summary = submit(member, "2026-08")
+    { hr => true, member => false }.each do |viewer, shown|
+      sign_in viewer
+      get monthly_attendance_summary_path(summary), headers: headers
+      expect(page.css("a").any? { _1["href"] == admin_user_path(member, anchor: "unassigned-days") }).to be(shown)
+    end
   end
 
   it "確認のあとで値や状態が変われば、出力せず確認に戻す（#31）" do

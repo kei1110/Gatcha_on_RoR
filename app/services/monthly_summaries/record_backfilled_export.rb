@@ -6,7 +6,7 @@ module MonthlySummaries
   class RecordBackfilledExport
     # rows = BackfilledRows::Row の配列
     def self.call(actor:, rows:)
-      raise Pundit::NotAuthorizedError, "人事だけが実行できます" unless actor.hr_admin?
+      raise Pundit::NotAuthorizedError, "人事だけが実行できます" unless actor.hr_admin? && actor.active?
       raise Pundit::NotAuthorizedError, "別の組織の締めです" unless rows.all? { _1.summary.organization_id == actor.organization_id }
 
       ActsAsTenant.with_tenant(actor.organization) do

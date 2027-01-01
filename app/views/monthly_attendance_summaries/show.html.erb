@@ -25,9 +25,14 @@
     <%= render "previous_gap_warning", records: @previous_gaps, summary: @summary, previous: @previous %>
   <% end %>
 
+  <% if current_user.hr_admin? && (@uncounted + @previous_gaps).any? { _1.work_pattern_id.nil? } %>
+    <p class="mt-2 text-sm"><%= link_to "社員詳細で、勤務パターンが未割当の日を計算に入れる", admin_user_path(@summary.user, anchor: "unassigned-days"), class: "text-blue-600 hover:underline" %></p>
+  <% end %>
+
   <% if @backfilled_dates.any? %>
     <div id="backfilled-days" class="mt-4 rounded border border-gray-300 p-3 text-sm text-gray-700">
       後から計算に入れた日があります（<%= @backfilled_dates.join("、") %>）。遅刻・早退は判定していません。月次 CSV には、人事が出力のたびに選んだときだけ、この社員の行が入ります。
+      <% if @previous_backfilled_dates.any? %><p class="mt-1"><%= previous_backfilled_note(@previous_backfilled_dates, @summary) %></p><% end %>
     </div>
   <% end %>
 

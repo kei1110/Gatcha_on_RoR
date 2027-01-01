@@ -4,6 +4,8 @@ module MonthlyAttendanceSummariesHelper
   PAYROLL_HOUR_LABELS = { total_work_hours: "総労働", total_overtime_hours: "総残業", overtime_hours_over_60: "60h 超",
                           holiday_work_hours: "法定休日労働", total_deep_night_hours: "深夜" }.freeze
 
+  PREVIOUS_ROW_MISSING = "前の期の締めがないため、その日の労働時間は CSV に出ません。人事が給与計算へ直接入れてください"
+
   # 集計に入らない日（AttendanceRecord.uncounted）の理由と直し方。見る人にできない操作は案内しない。
   # summary はその日が属する期の締め（行がなければ nil）。次の期の画面にも出すので、どの期の操作かを月で示す
   def uncounted_note(record, summary)
@@ -40,6 +42,7 @@ module MonthlyAttendanceSummariesHelper
   # 月次 CSV の確認画面で、後から計算に入れた日のある行に添える注意（MonthlySummaries::BackfilledRows::Row）
   def backfilled_row_notes(row, previous_gaps:, uncounted:)
     [
+      (previous_backfilled_note(row.previous_dates, row.summary) if row.previous_dates.any?),
       (blocked_row_note(row, previous_gaps) unless row.selectable?),
       ("#{row.uncounted_dates.join("、")} は、いま集計に入っていません（計算に入れたあとで、休暇や打刻の変更がありました）" if row.uncounted_dates.any?),
       ("出勤したのに集計に入っていない日があります: #{uncounted.join("、")}" if uncounted),
@@ -48,12 +51,18 @@ module MonthlyAttendanceSummariesHelper
     ].compact
   end
 
+  # 前の期の日は、この期の行を出しても労働時間が出ない。入っていると読むと、前の期の分が未払いになる
+  def previous_backfilled_note(dates, summary)
+    previous = summary.period.prev.label
+    "#{dates.join("、")} は前の期（#{previous}）の日です。この期に入るのは、週 40 時間を超えた分だけです。その日の労働時間は #{previous} の締めの行に入ります（締めがなければ CSV に出ません）"
+  end
+
   private
 
   def blocked_row_note(row, previous_gaps)
     case row.blocked_reason
     when :not_closed then "差戻し中のため、CSV に入れられません。再提出すると選べます"
-    when :unsettled then "前の期が未提出のため、CSV に入れられません。前の期の申請を片付けてから提出してください（人事が代わりに提出できます）"
+    when :unsettled then "前の期が未提出か差戻し中のため、CSV に入れられません。前の期の申請を片付けてから提出してください（人事が代わりに提出できます）"
     when :mismatch
       columns = PAYROLL_HOUR_LABELS.select { |column, _| row.summary.payroll_hours[column] != row.current[column] }.values.join("・")
       fix = previous_gaps ? "差し戻すと正しい時間外まで消えることがあります。締めの詳細の案内を確かめ、入れられないときは、値を確かめて給与計算へ直接入れてください" : "差し戻して再提出すると選べます"
@@ -107,7 +116,7 @@ module MonthlyAttendanceSummariesHelper
 
   def previous_gap_fix(records, summary, previous)
     if previous.nil? && records.all? { _1.uncounted_reason == :pattern_unassigned }
-      summary.closed? ? "計算に入れると、この期を自動で照合します。不一致の警告が出たら、上長か人事が差し戻し、再提出してください" : "先に計算に入れてから、この期を提出してください"
+      summary.closed? ? "計算に入れると、この期を自動で照合します。不一致の警告が出たら、上長か人事が差し戻し、再提出してください。#{PREVIOUS_ROW_MISSING}" : "先に計算に入れてから、この期を提出してください。#{PREVIOUS_ROW_MISSING}"
     elsif previous.nil?
       "前の期の締めがないため、直してもこの期は自動では照合されません。" \
         "#{summary.closed? ? "直したあとで、上長か人事がこの期を差し戻し、再提出してください" : "直してから、この期を提出してください"}"

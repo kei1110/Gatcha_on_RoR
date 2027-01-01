@@ -12,6 +12,9 @@ module Clockings
     def self.scope(user) = user.attendance_records.uncounted.where(work_pattern_id: nil)
 
     def self.call(user:)
+      # 別の組織の文脈では勤怠が見えず、「該当なし」と区別できないため止める（§3.6）
+      raise ArgumentError, "社員の組織の with_tenant 内で呼ぶこと" unless ActsAsTenant.current_tenant&.id == user.organization_id
+
       records = scope(user).order(:work_date).to_a
       labels = records.map { period_of(user, _1.work_date).label }.uniq
       rows(user:, records:, summaries: MonthlyAttendanceSummary.where(user:, year_month: labels).index_by(&:year_month))

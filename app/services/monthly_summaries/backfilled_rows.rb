@@ -7,9 +7,12 @@ module MonthlySummaries
   # 入ったとき、新しい値の行を見落とす。{ 締めの id => Row }・該当のない締めは含まない
   class BackfilledRows
     # without = その日を除いて計算した値 / current = 現在の記録から計算した値
-    # blocked_reason: nil = CSV に入れられる / :not_closed / :unsettled（前の期が未提出）/ :mismatch（保存値が現在の記録と違う）
+    # blocked_reason: nil = CSV に入れられる / :not_closed / :unsettled（前の期が未提出か差戻し中）/ :mismatch（保存値が現在の記録と違う）
     Row = Data.define(:summary, :dates, :uncounted_dates, :without, :current, :blocked_reason, :last_export) do
       def selectable? = blocked_reason.nil?
+      # 前の期の日は、週 40 時間を超えた分だけがこの期に入る。その日の労働時間は前の期の行に入る
+      def own_dates = dates.select { summary.period.range.cover?(_1) }
+      def previous_dates = dates - own_dates
       def fingerprint = [ summary.id, summary.status, blocked_reason, dates, uncounted_dates, summary.payroll_hours, current, without, last_export&.id ]
     end
 

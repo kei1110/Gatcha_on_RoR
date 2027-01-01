@@ -240,7 +240,7 @@ RSpec.describe Clockings::BackfillPattern do
       expect(history.first.note).to include(day_shift.name, "09:00〜18:00", "休憩 60 分", "実労働 10.0", "遅刻・早退は未確認", "2026-08 の締めの保存値: 総労働 100.0・総残業 3.0")
       expect(history.first.note).not_to include("本人による実行")
       body = Notification.pattern_backfilled.where(target_user: user).sole.body
-      expect(body).to include("2026-08-03（労働時間 10.0 時間・引いた休憩 60 分）", "2026-08-04", "遅刻・早退は判定していません", "打刻変更", "人事へ")
+      expect(body).to include("2026-08-03（労働時間 10.0 時間・勤務パターンの休憩 60 分）", "2026-08-04", "遅刻・早退は判定していません", "提出する前に打刻変更", "人事へ")
     end
 
     it "人事が自分の記録に行えば、監査に残り、通知は送らない（#24）。退職者にも送らない（#36）" do
@@ -288,6 +288,59 @@ RSpec.describe Clockings::BackfillPattern do
 
   it "別の組織の勤務パターンは、モデルの検証が拒む" do
     foreign = ActsAsTenant.with_tenant(create(:organization)) { create(:work_pattern) }
-    expect(build(:attendance_record, user:, work_pattern_id: foreign.id)).to be_invalid
+    record = build(:attendance_record, user:, work_pattern_id: foreign.id)
+    record.validate
+    expect(record.errors[:work_pattern]).to include("は同一組織でなければなりません") # gem の検証でも invalid になるため、文言で見分ける
+  end
+
+  it "長すぎる日付の文字列も、対象外として断る" do
+    expect { preview("1" * 200) }.to raise_error(described_class::NotEligibleError)
+  end
+
+  it "無効になった人事は実行できない" do
+    create(:user, :hr_admin) # 最後の人事は無効にできない
+    hr.update!(active: false)
+    expect { preview("2026-08-03") }.to raise_error(Pundit::NotAuthorizedError)
+  end
+
+  it "候補の一覧は、別の組織の文脈では「該当なし」と答えず止まる" do
+    user
+    ActsAsTenant.with_tenant(create(:organization)) do
+      expect { Clockings::BackfillCandidates.call(user:) }.to raise_error(ArgumentError, /with_tenant/)
+    end
+  end
+
+  it "終わった期に締めがなければ示す。まだ終わっていない期と、時間外だけが変わる次の期では示さない" do
+    assign
+    punch("2026-07-31", "09:00", "18:00")
+    punch("2026-09-01", "09:00", "18:00")
+    result = preview("2026-07-31", "2026-09-01")
+    expect(result.periods.to_h { [ _1.label, _1.without_closing? ] }).to eq("2026-07" => true, "2026-08" => false, "2026-09" => false)
+    close("2026-07", status: :deferred, deferral_reason: "x")
+    expect(preview("2026-07-31").periods.first).not_to be_without_closing
+  end
+
+  describe "行ロック（R13）" do
+    include ConcurrencyHelpers
+    self.use_transactional_tests = false
+
+    after { purge_append_only_and_truncate! }
+
+    it "締めの行と勤怠の行が別の処理に押さえられていれば、空くのを待つ" do
+      assign
+      record = punch("2026-08-03", "09:00", "18:00")
+      summary = close("2026-08", status: :deferred, deferral_reason: "x")
+      digest = preview("2026-08-03").digest
+      [ summary, record ].each do |held|
+        hold_row_lock(held.class, held.id, org:) do
+          expect do
+            AttendanceRecord.transaction do
+              ActiveRecord::Base.connection.execute("SET LOCAL lock_timeout = '100ms'")
+              described_class.call(operator: hr, user:, dates: [ "2026-08-03" ], digest:)
+            end
+          end.to raise_error(ActiveRecord::LockWaitTimeout) { |e| expect(e.message).to include("FOR UPDATE").or include(held.class.table_name) }
+        end
+      end
+    end
   end
 end
