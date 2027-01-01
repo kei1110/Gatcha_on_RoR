@@ -126,10 +126,10 @@ RSpec.describe "夜勤の退勤忘れの検知", type: :service do
     it "集計中・差戻し中なら、提出の前に申請するよう示す" do
       summary = close(:aggregating)
       expect([ run("08-01"), run("08-02") ]).to eq([ 0, 1 ])
-      expect(notices.last.body).to include("2026-07 の締めを提出する前に申請してください")
+      expect(notices.last.body).to include("2026-07 の締めを提出する前に申請してください").and(satisfy { _1.exclude?("未設定") })
       summary.update!(status: :deferred, deferral_reason: "修正")
       expect(run("08-02")).to eq(1)
-      expect(notices.last.body).to include("2026-07 の締めを提出する前に申請してください")
+      expect(notices.last.body).to include("2026-07 の締めを提出する前に申請してください").and(satisfy { _1.exclude?("未設定") })
     end
 
     %i[submitted finalized].each do |status|
