@@ -87,6 +87,10 @@ RSpec.describe "Admin::LateEarlySettlements", type: :request do
     expect(section.css("#waive-form tbody tr").map { _1.css("td")[4].text })
       .to match([ "日勤A（09:00〜18:00・カレンダーでは休日）", a_string_matching(/09:00〜1[34]:\d\d・午後半休/) ])
 
+    in_org { half.update!(status: :morning_half) }
+    get admin_user_path(member), headers: headers
+    expect(section.text).to include("日勤A（〜18:00・午前半休）")
+
     summary = in_org { MonthlySummaries::Submit.call(user: member, period: AttendancePeriod.new(organization: org, year_month: "2026-08")) }
     in_org { [ sunday, half ].each { _1.reload.update!(status: :on_leave, leave_type: create(:leave_type)) } }
     get monthly_attendance_summary_path(summary), headers: headers

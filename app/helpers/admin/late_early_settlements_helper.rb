@@ -9,7 +9,8 @@ module Admin
       return "—" if pattern.nil?
 
       window = ScheduledWindow.for(pattern:, work_date: record.work_date, zone: ActiveSupport::TimeZone[@user.organization.time_zone])
-      times = "#{window.start_at.strftime("%H:%M")}〜#{window.end_at_for(record.day_part).strftime("%H:%M")}"
+      start = window.start_at.strftime("%H:%M") unless record.day_part == :morning_half # 午前半休の日の始まりは、決まりがない
+      times = "#{start}〜#{window.end_at_for(record.day_part).strftime("%H:%M")}"
       marks = [
         (t("activerecord.attributes.attendance_record.statuses.#{record.status}") unless record.day_part == :full),
         ("フレックス" if pattern.flextime?),
