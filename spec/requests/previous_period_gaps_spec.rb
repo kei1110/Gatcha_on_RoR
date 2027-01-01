@@ -158,7 +158,7 @@ RSpec.describe "前の期に集計に入っていない日があるときの、�
 
     it "前の期の締めがなければ、自動では照合されないことと、差戻しが要ることを示す" do
       show(close("08"))
-      expect(text("#previous-gap-warning")).to include("直すには、本人が打刻変更を申請します", "自動では照合されません", "その日の労働時間は CSV に出ません", "上長か人事がこの期を差し戻し、再提出してください")
+      expect(text("#previous-gap-warning")).to include("直すには、本人が打刻変更を申請します", "自動では照合されません", "上の日の労働時間は CSV に出ません", "上長か人事がこの期を差し戻し、再提出してください")
       expect(page.at_css("#previous-gap-warning a")).to be_nil
     end
 
@@ -188,7 +188,7 @@ RSpec.describe "前の期に集計に入っていない日があるときの、�
 
       in_org { july.destroy! }
       show(august)
-      expect(text("#previous-gap-warning")).to include("この期を自動で照合します", "その日の労働時間は CSV に出ません", "支払いが済んでいなければ、人事が給与計算へ直接入れてください")
+      expect(text("#previous-gap-warning")).to include("この期を自動で照合します", "上の日の労働時間は CSV に出ません", "支払いが済んでいなければ、人事が給与計算へ直接入れてください")
       expect(text("#previous-gap-warning")).not_to include("自動では照合されません")
     end
 
@@ -202,6 +202,25 @@ RSpec.describe "前の期に集計に入っていない日があるときの、�
       show(august)
       expect(text("#previous-gap-warning")).to include("このシステムでは直せません", "7/31 09:00 〜 7/31 18:00", "その日を入れてこの期の総残業を計算し直し")
       expect(text("#previous-gap-warning")).not_to include("申請", "差し戻し、再提出してください")
+    end
+
+    # 前の期の締めがないとき、その日の労働時間はどの CSV にも出ない。在籍か退職か、直せるかによらず、1 度だけ示す
+    it "前の期の締めがなければ、直せない日だけでも、直せる日が混ざっても、CSV に出ないと 1 度示す" do
+      august = close("08")
+      missing = "前の期の締めがないため、上の日の労働時間は CSV に出ません。支払いが済んでいなければ、人事が給与計算へ直接入れてください"
+      show(august)
+      expect(text("#previous-gap-warning").scan(missing).size).to eq(1)
+      in_org { member.update!(active: false) }
+      show(august)
+      expect(text("#previous-gap-warning").scan(missing).size).to eq(1)
+      work(member, "07-30", work_pattern: nil)
+      show(august)
+      expect(text("#previous-gap-warning")).to include("画面から直せない日（2026-07-31）")
+      expect(text("#previous-gap-warning").scan(missing).size).to eq(1)
+
+      close("07")
+      show(august)
+      expect(text("#previous-gap-warning")).not_to include("前の期の締めがない")
     end
 
     it "漏れがなければ示さない" do
