@@ -283,7 +283,7 @@ RSpec.describe Clockings::BackfillPattern do
     assign
     record = punch("2026-08-03", "09:00", "18:00")
     run("2026-08-03")
-    expect { AttendanceRecord.transaction(requires_new: true) { record.reload.update_columns(is_late: false) } }.to raise_error(ActiveRecord::StatementInvalid, /unconfirmed_late_early/)
+    expect { AttendanceRecord.transaction(requires_new: true) { record.reload.update_columns(is_late: false) } }.to raise_error(ActiveRecord::StatementInvalid, /undetermined_late_early/)
   end
 
   it "別の組織の勤務パターンは、モデルの検証が拒む" do

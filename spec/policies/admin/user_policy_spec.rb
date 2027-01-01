@@ -10,7 +10,7 @@ RSpec.describe Admin::UserPolicy, type: :policy do
   context "hr_admin" do
     let(:actor) { create(:user, :hr_admin) }
 
-    it { is_expected.to permit_actions(%i[index show new create edit update deactivate activate]) }
+    it { is_expected.to permit_actions(%i[index show new create edit update deactivate activate settle_late_early]) }
 
     it "destroy は hr_admin でも不可（物理削除なし・deactivate 方式の固定）" do
       expect(subject.destroy?).to be(false)
@@ -35,12 +35,12 @@ RSpec.describe Admin::UserPolicy, type: :policy do
 
   context "manager" do
     let(:actor) { create(:user, :manager_role) }
-    it { is_expected.to forbid_actions(%i[index show new create edit update deactivate activate resend_invitation]) }
+    it { is_expected.to forbid_actions(%i[index show new create edit update deactivate activate resend_invitation settle_late_early]) }
   end
 
   context "employee" do
     let(:actor) { create(:user) }
-    it { is_expected.to forbid_actions(%i[index show new create edit update deactivate activate resend_invitation]) }
+    it { is_expected.to forbid_actions(%i[index show new create edit update deactivate activate resend_invitation settle_late_early]) }
   end
 
   describe "Scope" do

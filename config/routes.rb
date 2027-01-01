@@ -25,6 +25,7 @@ Rails.application.routes.draw do
         end
       end
       resource :pattern_backfill, only: %i[new create] # 未割当の日を後から計算に入れる（SPEC §6.1）
+      resource :late_early_settlement, only: %i[create destroy] # その日の遅刻・早退を「問わない」で終える・戻す（同）
       resources :leave_balances, only: %i[new create edit update]   # ← 追加（フラット controller）
     end
     resources :work_patterns, except: :destroy do

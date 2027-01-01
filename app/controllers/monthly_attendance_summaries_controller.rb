@@ -23,6 +23,9 @@ class MonthlyAttendanceSummariesController < ApplicationController
     @uncounted = @summary.user.attendance_records.uncounted.where(work_date: @period.range).order(:work_date).to_a
     @previous_gaps = previous_gaps(@summary)
     @backfilled_dates = @summary.user.attendance_records.backfilled.where(work_date: @period.week_window).order(:work_date).pluck(:work_date)
+    # 社員詳細の一覧に並ぶ日があるときだけ、リンクを出す（計算後に全休になった日などは並ばない）
+    @late_early_days_listed = current_user.hr_admin? && @backfilled_dates.any? &&
+                              %i[undecided waived].any? { Clockings::SettleLateEarly.public_send(_1, @summary.user).exists? }
     @previous_backfilled_dates = @backfilled_dates.reject { @period.range.cover?(_1) }
     @open_record = MonthlySummaries::Submit.open_record(user: @summary.user, period: @period)
     # 差戻し中は、提出できない上長にも見せる。まだ退勤を打てる日は、提出する人には下の案内で別に示す

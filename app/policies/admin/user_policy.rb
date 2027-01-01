@@ -9,6 +9,7 @@ module Admin
     def deactivate? = hr_admin?
     def activate? = hr_admin?
     def backfill_pattern? = hr_admin?
+    def settle_late_early? = hr_admin?
 
     # sign_in_count == 0 を「未受諾」とみなす判定は sign_in_after_reset_password
     # 既定 true（受諾＝初回サインイン）に依存する（0b-1 設計 §2-5）

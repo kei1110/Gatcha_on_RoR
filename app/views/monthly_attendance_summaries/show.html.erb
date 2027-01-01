@@ -32,6 +32,7 @@
   <% if @backfilled_dates.any? %>
     <div id="backfilled-days" class="mt-4 rounded border border-gray-300 p-3 text-sm text-gray-700">
       後から計算に入れた日があります（<%= @backfilled_dates.join("、") %>）。遅刻・早退は判定していません。月次 CSV には、人事が出力のたびに選んだときだけ、この社員の行が入ります。
+      <% if @late_early_days_listed %><p class="mt-1"><%= link_to "社員詳細で、遅刻・早退の確認の状態を見る・変える", admin_user_path(@summary.user, anchor: "late-early-days"), class: "text-blue-600 hover:underline" %></p><% end %>
       <% if @previous_backfilled_dates.any? %><p class="mt-1"><%= previous_backfilled_note(@previous_backfilled_dates, @summary) %></p><% end %>
     </div>
   <% end %>
