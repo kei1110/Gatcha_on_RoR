@@ -453,12 +453,12 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 - **HOW**: mutation 実験や高速な編集 ↔ revert の検証では、前後に `touch <file>` するか `tmp/cache/bootsnap` を削除して cache bust する。Mutant 導入（ROADMAP 1-2 完了後）時は特に注意
 - verified: Rails 8.1.3 / 2026-06-13（1-2 品質レビュー①で実踏 — 36,001 点中 18,000 点が幻の round 挙動・bust 後 0）
 
-### `/preflight` は Gemfile.lock 無変更だと bundle-audit を skip → CI security（常時 `--update`）と非対称で transitive vuln が PR で初顕在化
+### 依存を触らない PR でも、CI の security は落ちることがある（2027-01-01 更新）
 
-- **WHAT**: 依存を一切触らない PR（feature コード + spec のみ）でも CI の security ジョブ（`bin/bundler-audit check --update`）が突然 fail し得る。ローカル `/preflight` は緑なのに CI だけ赤、という形で現れる
-- **WHY**: `/preflight` は diff scope 最適化で「Gemfile.lock 無変更 → bundle-audit skip」する設計（skill Phase 0）。一方 CI の security は**毎回 `--update` で最新アドバイザリ DB を取得**し全 lock を検査する。新規公開されたアドバイザリが既存の transitive gem（nokogiri・concurrent-ruby 等の Rails 依存）を flag すると、自分の diff と無関係に CI が落ちる。main を再実行しても同様に落ちる＝当該 PR の回帰ではない
-- **HOW**: ① まず無実確認（`git diff --stat <base>..HEAD -- Gemfile Gemfile.lock` が 0 行なら diff 起因でない）。② `bundle update <gem> --conservative` で該当 gem のみ patch 級 bump（transitive でも対象指定可・手編集は `block-gemfile-lock-edit` フックで不可ゆえ bundle 経由）。③ `bin/bundler-audit check --update` が "No vulnerabilities found" になるまで全件詰める（1 件直すと次が現れることがある）。④ feature PR に混ぜず**独立の chore PR**で出すと reviewed diff が汚れず main 全体のゲートも復旧。⑤ 恒久候補: preflight に「lock 無変更でも audit を回す」オプション or CI security の非ブロッキング/定期実行分離（運用判断）
-- verified: 2026-06-23（3-3a の PR #16 で security のみ fail。nokogiri 1.19.3→1.19.4・concurrent-ruby 1.3.6→1.3.7 の transitive 2 gem を chore PR で bump し解消＝両 gem は 3-3a の diff 外。bundler-audit "No vulnerabilities found" を実測）
+- **WHAT**: 機能のコードと spec だけの PR でも、CI の security ジョブ（`bin/bundler-audit check --update`）が突然落ちる。main を流し直しても同じく落ちる
+- **WHY**: 検査は毎回、最新の脆弱性の一覧を取り込む。前からある gem（間接の依存や開発用を含む）に新しい脆弱性が公表されると、差分と無関係に落ちる
+- **HOW**: ① `git diff --stat main...HEAD -- Gemfile Gemfile.lock` が空なら、差分のせいではない。② `bundle update <gem> --conservative` でその gem だけを上げる（間接の依存でも指定できる。Gemfile.lock は手で編集しない）。③ "No vulnerabilities found" になるまで続ける（1 件直すと次が現れることがある）。④ 機能の PR に混ぜず、独立した chore の PR を先にマージし、main を取り込む。`/preflight` は以前、Gemfile.lock に変更がないと検査を省いていたが、2027-01-01 から毎回流す
+- verified: 2026-06-23（PR #16 で nokogiri・concurrent-ruby）/ 2027-01-01（PR #101 で debug。PR #102 で更新）
 
 ### `org.today` 相対ロジックを持つ service の spec は「今日」の day_type を pin しないと実行日依存で flaky（4-2b・verified 2026-07-02）
 
@@ -471,7 +471,7 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 
 - **WHAT**: `FILES=$(git diff --name-only main...HEAD | grep '\.rb$' | tr '\n' ' ')` の後に `bundle exec rubocop --force-exclusion $FILES` と書くと、rubocop は `Inspecting 0 files` / `no offenses detected` と表示して **exit 0（緑）** を返す。実際には 1 ファイルも検査していない
 - **WHY**: zsh は既定で `SH_WORD_SPLIT` が off であり、unquoted な変数展開を単語分割しない（bash とここが違う）。22 個のパスが結合された 1 個の巨大な引数として渡り、rubocop は存在しないパスを黙って無視する。**「lint が緑」と「lint が何かを検査した」は別の命題**
-- **HOW**: `git diff --name-only main...HEAD | grep '\.rb$' | xargs bundle exec rubocop --force-exclusion` とパイプで渡す（`/preflight` skill の Phase 1 は既にこの形で正しい）。実行結果の `Inspecting N files` の N が期待どおりか毎回確認する。鉄則 2（`--force-exclusion` を付けろ）と同根で、**付けても検査対象が 0 なら意味がない**
+- **HOW**: `git diff --name-only main...HEAD | grep '\.rb$' | xargs bundle exec rubocop --force-exclusion` とパイプで渡す（`/preflight` は対象を渡さず全体を流すので、この罠に当たらない）。実行結果の `Inspecting N files` の N が期待どおりか毎回確認する。鉄則 2（`--force-exclusion` を付けろ）と同根で、**付けても検査対象が 0 なら意味がない**
 - verified: zsh 5.9 / rubocop / 2026-07-09（4-2c-2 の仕上げで実踏。22 ファイル渡したつもりが 0 ファイル検査だった）
 
 ### 読み取り専用のはずのレビュアーが共有ワークツリーでプロダクションコードを mutation する（4-2c-2・verified 2026-07-09）
