@@ -64,7 +64,7 @@ RSpec.describe "締め日をまたぐ週の途中で退職した社員の締め"
     in_org { MonthlySummaries::OpenPeriod.call(date: Date.new(2026, 8, 1)) }
     travel_to(Time.utc(2026, 9, 10, 0))
     august = in_org { MonthlyAttendanceSummary.find_by!(user: member, year_month: "2026-08") }
-    expect(note(august, as: hr)).to include("8.0 時間（現在の記録による値）が、この期に付きます。この期は未提出のため")
+    expect(note(august, as: hr)).to include("この社員の 2026-08 の行は月次 CSV に出ません", "8.0 時間（現在の記録による値）が、この期に付きます")
     patch submit_monthly_attendance_summary_path(august), headers: host_headers
     expect(august.reload).to have_attributes(status: "submitted", work_days: 0, total_work_hours: 0, total_overtime_hours: 8)
     csv(as: hr)
@@ -80,7 +80,7 @@ RSpec.describe "締め日をまたぐ週の途中で退職した社員の締め"
     it "次の期の行がまだなければ、入る予定と、請求があれば 7 日以内に支払う定めを示す" do
       expect(note(july)).to include(
         "7/26〜8/1 の週の、週 40 時間を超えた 8.0 時間（現在の記録による値）は、2026-08 の締めに入る予定です。人事が 2026-09-01 以降に代理で提出すると、2026-08 の月次 CSV に出ます",
-        "2026-07 の総労働で数えます", "権利者から請求があれば、7 日以内に支払う定め", "2026-08 の CSV で重ねて支払わないよう、給与の記録に残して"
+        "2026-07 の総労働にも入っています", "基本の賃金と割増のそれぞれ", "権利者から請求があれば、7 日以内に支払う定め", "2026-08 の CSV で重ねて支払わないよう、給与の記録に残して"
       )
     end
 
@@ -91,35 +91,45 @@ RSpec.describe "締め日をまたぐ週の途中で退職した社員の締め"
 
     it "次の期の行がもう作られなければ、CSV に出ないと示す" do
       travel_to(Time.utc(2026, 9, 2, 0))
-      expect(note(july)).to include("2026-08 の締めがないため、CSV の総残業に出ません", "支払いが済んでいなければ、人事が給与計算へ直接入れてください")
+      expect(note(july)).to include("2026-08 の締めがないため、CSV の総残業に出ません", "済んでいない分があれば、人事が給与計算へ直接入れてください")
       expect(note(july)).not_to include("重ねて支払わない")
     end
 
     it "次の期の状態で、文を分ける" do
       august = close("08", status: :aggregating)
-      expect(note(july)).to include("2026-08 の締めに入ります。人事が 2026-09-01 以降に代理で提出すると")
+      expect(note(july)).to include("2026-08 の締めに入ります。人事が 2026-09-01 以降に代理で提出すると", "先に支払うときは、2026-08 の CSV で")
+      expect(note(july)).not_to include("支払い済みのことがあります")
       { submitted: "締めたあとで記録が変わっていれば", finalized: "締めたあとで記録が変わっていれば", deferred: "2026-08 は差戻し中のため、再提出するまで" }.each do |status, message|
         in_org { august.update!(status:, deferral_reason: "確認") }
         expect(note(july)).to include("2026-08 の締めに付きます", message)
+        expect(note(july)).to include("2026-08 の分として支払い済みのことがあります")
         expect(note(july)).not_to include("提出すると、2026-08")
       end
     end
 
-    it "次の期の CSV に影響する計算に入れた日があれば、人事が選んだときだけ入ると示す" do
-      close("08")
+    it "次の期の CSV に影響する計算に入れた日があれば、行ができる前から、人事が選んだときだけ入ると示す" do
       work(member, "07-31", late_early_status: :unconfirmed)
-      expect(note(july)).to include("2026-08 の月次 CSV には、人事が選んだときだけこの社員の行が入ります")
+      message = "2026-08 の月次 CSV には、人事が選んだときだけこの社員の行が入ります"
+      expect(note(july)).to include(message)
+      close("08")
+      expect(note(july)).to include(message)
+    end
+
+    it "行がもう作られなければ、人事が選べば入るとは言わない" do
+      work(member, "07-31", late_early_status: :unconfirmed)
+      travel_to(Time.utc(2026, 9, 2, 0))
+      expect(note(july)).not_to include("人事が選んだときだけ")
     end
 
     it "申請のない法定休日の出勤が入っていれば、重ねて数えないよう示す" do
       in_org { create(:company_calendar, date: "2026-07-26", day_type: :legal_holiday, name: "法定休日") }
-      expect(note(july)).to include("申請のない法定休日の出勤（2026-07-26）を含みます。休日労働として支払うときは、同じ時間を重ねて数えないでください")
+      expect(note(july)).to include("承認済みの休日出勤申請がない、法定休日の出勤（2026-07-26）を含みます。休日労働として支払うときは、同じ時間を重ねて数えないでください")
     end
 
     it "管理監督者には、支払いを促さず、社内の扱いを確かめるよう示す" do
       in_org { member.update!(exempt_from_overtime: true) }
       expect(note(july)).to include("管理監督者として登録されています", "深夜の割増は必要です", "社内の扱いを確かめてください")
-      expect(note(july)).not_to match(/7 日以内|直接入れて|重ねて支払わない/)
+      expect(note(july)).not_to match(/7 日以内|直接入れて|重ねて支払わない|支払いが済んでいるか/)
     end
 
     it "週 40h を超えない人と、在籍者には示さない" do
@@ -141,7 +151,7 @@ RSpec.describe "締め日をまたぐ週の途中で退職した社員の締め"
       august = close("08", status: :deferred, deferral_reason: "確認")
       expect(note(august)).to include("再提出するまで、月次 CSV には差し戻す前の値が出ます")
       in_org { august.update!(status: :submitted, recalculation_needed_at: Time.current) }
-      expect(note(august)).to include("先に不一致の案内を確かめてください")
+      expect(note(august)).to include("締めの総残業と見比べてください")
       expect(note(august)).not_to include("この期の総残業に付きます")
     end
 
@@ -167,7 +177,7 @@ RSpec.describe "締め日をまたぐ週の途中で退職した社員の締め"
       in_org { MonthlySummaries::Defer.call(summary: july, reason: "計算に入れる") }
       work(member, "07-31", late_early_status: :unconfirmed)
       submit("07")
-      expect(note(august.reload)).to include("8.0 時間（現在の記録による値）が、この期に付きます", "先に不一致の案内")
+      expect(note(august.reload)).to include("8.0 時間（現在の記録による値）が、この期に付きます", "締めの総残業と見比べてください")
       expect(text("#outdated-warning")).to include("0.0 時間", "8.0 時間")
     end
 
@@ -211,7 +221,26 @@ RSpec.describe "締め日をまたぐ週の途中で退職した社員の締め"
       close("08", status: :aggregating)
       close("08", who: retiree("週五日", days: 27..31), status: :aggregating)
       csv
-      expect(page.css("#retiree-summaries > ul > li").map { _1.text.squish }).to contain_exactly(a_string_including("退職花子", "未提出のため、提出するまで月次 CSV に出ません"))
+      expect(page.css("#retiree-summaries > ul > li").map { _1.text.squish }).to contain_exactly(a_string_including("退職花子", "この社員の 2026-08 の行は月次 CSV に出ません"))
+    end
+
+    it "前の期が未提出でも、その期の行が CSV に出ないことを示す" do
+      close("07", status: :aggregating)
+      csv("07")
+      expect(text("#retiree-summaries")).to include("退職花子", "この社員の 2026-07 の行は月次 CSV に出ません", "2026-07 の総労働にも入っています")
+    end
+
+    it "未提出の行と締めた行を読む間に提出されても、確認から漏れない" do
+      august = close("08", status: :aggregating)
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        next unless payload[:sql].match?(/FROM "monthly_attendance_summaries".*"status" !?= /) && august.reload.aggregating?
+
+        august.update_columns(status: 1, total_overtime_hours: 8)
+      end
+      csv
+      expect(page.css("#retiree-summaries > ul > li").map { _1.text.squish }).to contain_exactly(a_string_including("退職花子", "この期の総残業に付きます"))
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber)
     end
 
     it "後から計算に入れた日のある社員も示す" do
@@ -229,9 +258,14 @@ RSpec.describe "締め日をまたぐ週の途中で退職した社員の締め"
       csv
       expect(text("#retiree-summaries")).to include("退職花子")
       expect(response.body).not_to include("部下以外")
-      other_hr = ActsAsTenant.with_tenant(create(:organization)) { create(:user, :hr_admin) }
+      other_hr = ActsAsTenant.with_tenant(create(:organization)) do
+        create(:monthly_attendance_summary, user: create(:user, name: "他社の退職者", active: false), year_month: "2026-08", status: :submitted)
+        create(:user, :hr_admin)
+      end
       sign_in other_hr
       get summary_csv_monthly_attendance_summaries_path, params: { year_month: "2026-08" }, headers: { "HOST" => tenant_host(other_hr.organization) }
+      expect(response).to have_http_status(:ok)
+      expect(text("#retiree-summaries")).to include("他社の退職者")
       expect(response.body).not_to include("退職花子")
     end
 

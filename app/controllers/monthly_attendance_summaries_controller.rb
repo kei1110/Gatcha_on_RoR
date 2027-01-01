@@ -136,6 +136,8 @@ class MonthlyAttendanceSummariesController < ApplicationController
     current_tenant.setting
     # 前の期を先に読む。間に前の期が再提出されても、「前の期が未提出」か「印あり」のどちらかで見つかる
     previous_rows = policy_scope(MonthlyAttendanceSummary).where(year_month: previous_period.label).to_a
+    # 締めた行より先に読む。間に提出されても、どちらかで見つかる（集計中へ戻る遷移はない）
+    unsubmitted = unsubmitted_retirees(period)
     # 集計中の行は値が未計算（0）ゆえ給与用 CSV に出さない（日次バッチが全員分を作る・§13.4）
     summaries = policy_scope(MonthlyAttendanceSummary).where.not(status: :aggregating)
                   .where(year_month: period.label).includes(:user, organization: :organization_setting).order(:user_id).to_a
@@ -146,7 +148,7 @@ class MonthlyAttendanceSummariesController < ApplicationController
     backfilled = MonthlySummaries::BackfilledRows.call(summaries:, previous_rows:)
     @backfilled = backfilled.values
     @plain = summaries.reject { backfilled.key?(_1.id) }
-    @retirees = csv_retirees(period, summaries)
+    @retirees = retiree_notes(summaries + unsubmitted.reject { |row| summaries.any? { _1.id == row.id } }, period)
     flag_rows(previous_rows)
     true
   end
@@ -193,11 +195,10 @@ class MonthlyAttendanceSummariesController < ApplicationController
     summaries.index_with { helpers.retiree_notes(_1, carryovers.fetch(_1.id, [])) }.reject { |_, notes| notes.empty? }
   end
 
-  # 未提出の締めは CSV に出ない。前の期から続く週の時間外があると、退職した人の分は漏れに気づけないので、ここで示す
-  def csv_retirees(period, summaries)
-    unsubmitted = policy_scope(MonthlyAttendanceSummary).aggregating.where(year_month: period.label, user_id: User.where(active: false).select(:id))
-                    .includes(:user, organization: :organization_setting).order(:user_id).to_a
-    retiree_notes(summaries + unsubmitted, period)
+  # 未提出の締めは CSV に出ない。退職した人は本人が提出できず、行がないことにも気づきにくいので、締め日をまたぐ週の時間外があれば示す
+  def unsubmitted_retirees(period)
+    policy_scope(MonthlyAttendanceSummary).aggregating.where(year_month: period.label, user_id: User.where(active: false).select(:id))
+      .includes(:user, organization: :organization_setting).order(:user_id).to_a
   end
 
   def previous_gaps(summary) = MonthlySummaries::PreviousPeriodGaps.call(summaries: [ summary ]).fetch(summary.id, [])

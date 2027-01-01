@@ -97,6 +97,13 @@ RSpec.describe MonthlySummaries::OpenPeriod, type: :model do
       expect(rows.map(&:user_id)).to eq([ user.id ])
     end
 
+    it "出勤のあとで全休になった日も数える（休暇を撤回すると、時間が戻る）" do
+      user = retiree(days("2026-07-26", 5))
+      ActsAsTenant.with_tenant(org) { create(:attendance_record, user:, work_date: Date.new(2026, 7, 31), clock_in: Time.utc(2026, 7, 31, 0), status: :on_leave) }
+      open(Date.new(2026, 8, 1))
+      expect(rows.map(&:user_id)).to eq([ user.id ])
+    end
+
     it "出勤の打刻がない日は数えない" do
       user = retiree(days("2026-07-26", 5))
       ActsAsTenant.with_tenant(org) { create(:attendance_record, user:, work_date: Date.new(2026, 7, 31), clock_in: nil, status: :on_leave) }
