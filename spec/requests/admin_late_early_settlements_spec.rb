@@ -44,7 +44,7 @@ RSpec.describe "Admin::LateEarlySettlements", type: :request do
     sign_in hr
     get monthly_attendance_summary_path(summary), headers: headers
     get page.at_css("#backfilled-days a")["href"], headers: headers
-    expect(section.text).to include("2026-08-03", "日勤A（09:00〜18:00）", "8.0 時間", "「遅刻がなかった」という意味ではありません", "提出済みや確定した期の日でも行えます")
+    expect(section.text).to include("2026-08-03", "日勤A（09:00〜18:00）", "8.0 時間", "賃金の控除や支払いをどうするかも、この操作では決まりません", "提出済みや確定した期の日でも行えます")
     expect(section.css("#waive-form input[type=checkbox]").map { _1["value"] }).to eq(%w[2026-08-03 2026-08-04])
     expect(section.at_css("#reopen-form")).to be_nil
 
@@ -76,11 +76,29 @@ RSpec.describe "Admin::LateEarlySettlements", type: :request do
     expect(section.at_css("#waive-form")).to be_nil
   end
 
+  it "所定の欄に、休日と半休を示す。一覧に並ぶ日がなければ、締めの詳細にリンクを出さない" do
+    sunday, half = backfill(2, 3)
+    in_org do
+      create(:company_calendar, date: sunday.work_date, day_type: :legal_holiday)
+      half.update!(status: :afternoon_half, leave_type: create(:leave_type))
+    end
+    sign_in hr
+    get admin_user_path(member), headers: headers
+    expect(section.css("#waive-form tbody tr").map { _1.css("td")[4].text })
+      .to match([ "日勤A（09:00〜18:00・カレンダーでは休日）", a_string_matching(/09:00〜1[34]:\d\d・午後半休/) ])
+
+    summary = in_org { MonthlySummaries::Submit.call(user: member, period: AttendancePeriod.new(organization: org, year_month: "2026-08")) }
+    in_org { [ sunday, half ].each { _1.reload.update!(status: :on_leave, leave_type: create(:leave_type)) } }
+    get monthly_attendance_summary_path(summary), headers: headers
+    expect(page.at_css("#backfilled-days")).to be_present
+    expect(page.at_css("#backfilled-days a")).to be_nil
+  end
+
   it "日や理由が足りなければ、変えずに一覧へ戻す" do
     record = backfill(3).sole
     sign_in hr
     { { reason: "not_informed" } => "選び直して", { dates: { a: "x" }, reason: "not_informed" } => "選び直して",
-      { dates: [ "2026-08-03" ], reason: "other" } => "理由を入力", { dates: [ "2026-08-03" ], reason: { a: 1 } } => "理由を入力" }.each do |params, message|
+      { dates: [ "2026-08-03" ], reason: "other" } => "文字までで入力", { dates: [ "2026-08-03" ], reason: { a: 1 } } => "文字までで入力" }.each do |params, message|
       post path, params:, headers: headers
       expect(response).to redirect_to(admin_user_path(member, anchor: "late-early-days"))
       expect(flash[:alert]).to include(message)
@@ -112,6 +130,8 @@ RSpec.describe "Admin::LateEarlySettlements", type: :request do
     sign_in hr
     outsider = ActsAsTenant.with_tenant(create(:organization)) { create(:user) }
     post path(outsider), params: { dates: [ "2026-08-03" ], reason: "not_informed" }, headers: headers
+    expect(response).to have_http_status(:not_found)
+    delete path(outsider), params: { dates: [ "2026-08-03" ], reason: "x" }, headers: headers
     expect(response).to have_http_status(:not_found)
     expect(record.reload).to be_late_early_unconfirmed
   end

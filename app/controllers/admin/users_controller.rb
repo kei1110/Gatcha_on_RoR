@@ -20,7 +20,8 @@ module Admin
       @no_effective_assignment = @user.user_work_patterns.effective_on(@org_today).none?
       @unassigned_days = Clockings::BackfillCandidates.call(user: @user)
       @undecided_days, @waived_days = [ Clockings::SettleLateEarly.undecided(@user), Clockings::SettleLateEarly.waived(@user) ]
-                                        .map { _1.includes(:work_pattern, :organization).order(:work_date).to_a }
+                                        .map { _1.includes(:work_pattern).order(:work_date).to_a }
+      @late_early_day_types = day_types(@undecided_days + @waived_days)
       # 残高は @user 経由（acts_as_tenant スコープ・@user は policy_scope 由来ゆえ IDOR なし・§3.6）
       @leave_balances = @user.leave_balances.includes(:leave_type)
                              .order(fiscal_year: :desc, leave_type_id: :asc)
@@ -84,6 +85,12 @@ module Admin
     end
 
     private
+
+    def day_types(records)
+      return {} if records.empty?
+
+      CompanyCalendarResolver.new(organization: @user.organization).day_types(*records.map(&:work_date).minmax)
+    end
 
     # 他テナント id は scope 経由 find で 404（IDOR・SPEC §3.4）。write 系もこの一本道
     def set_user

@@ -55,9 +55,13 @@ RSpec.describe Clockings::SettleLateEarly do
     end
 
     it "計算後に全休になった日と、計算されていない日" do
-      day("2026-08-04").update!(status: :on_leave, leave_type: create(:leave_type))
-      Clockings::Recalculate.clear(record: day("2026-08-05"))
-      %w[2026-08-04 2026-08-05].each { expect_rejected("2026-08-03", _1) }
+      %i[unconfirmed waived].each_with_index do |late_early_status, i|
+        day("2026-08-0#{4 + i}", late_early_status:).update!(status: :on_leave, leave_type: create(:leave_type))
+        Clockings::Recalculate.clear(record: day("2026-08-0#{6 + i}", late_early_status:))
+      end
+      %w[2026-08-04 2026-08-06].each { expect_rejected("2026-08-03", _1) }
+      %w[2026-08-05 2026-08-07].each { |date| expect { reopen(date) }.to raise_error(described_class::NotEligibleError) }
+      expect(described_class.waived(user)).to be_empty
       expect(described_class.undecided(user)).to eq([ record ])
     end
 
@@ -77,13 +81,16 @@ RSpec.describe Clockings::SettleLateEarly do
 
   it "理由がなければ拒む。「その他」は内容も要る" do
     record = day("2026-08-03")
-    [ { reason: nil }, { reason: "unknown" }, { reason: "other" }, { reason: "other", detail: "  " } ].each do |attrs|
+    [ { reason: nil }, { reason: "unknown" }, { reason: "other" }, { reason: "other", detail: "  " },
+      { detail: "あ" * 201 }, { detail: { "a" => "1" } } ].each do |attrs|
       expect { waive("2026-08-03", **attrs) }.to raise_error(described_class::ReasonRequiredError)
     end
     expect(record.reload).to be_late_early_unconfirmed
     waive("2026-08-03", reason: "other", detail: "台風で始業を遅らせた")
     expect(AttendanceHistory.late_early_waived.sole.note).to include("理由: その他（台風で始業を遅らせた）")
-    expect { reopen("2026-08-03", reason: " ") }.to raise_error(described_class::ReasonRequiredError)
+    [ " ", "あ" * 201, { "a" => "1" } ].each do |reason|
+      expect { reopen("2026-08-03", reason:) }.to raise_error(described_class::ReasonRequiredError)
+    end
   end
 
   it "提出済・確定の期でも、両方向に行え、締めの値も不一致の印も変わらない（#26）" do
@@ -114,13 +121,21 @@ RSpec.describe Clockings::SettleLateEarly do
       expect_still_waived
     end
 
-    it "提出のときの計算と、退勤の取り消し" do
-      Clockings.recalculate_safely(record)
-      expect_still_waived
+    # recalculate_safely は例外を握るので、先に空にして、値が書かれることまで見る
+    it "退勤と提出のときの計算" do
       Clockings::Recalculate.clear(record:)
       expect_still_waived(actual_work_hours: nil)
-      Clockings::Recalculate.call(record:)
+      Clockings.recalculate_safely(record)
       expect_still_waived
+    end
+
+    it "退勤の打刻が消えて、代理で退勤を入れ直しても" do
+      zone = ActiveSupport::TimeZone[org.time_zone]
+      record.update!(status: :working, clock_out: nil)
+      Clockings::Recalculate.clear(record:)
+      travel_to(zone.parse("2026-08-03 19:00"))
+      Clockings::ProxyClockOut.call(operator: hr, target_user: user, reason: "forgot_punch")
+      expect_still_waived(status: "clocked_out", actual_work_hours: 5) # 13:00〜19:00 から休憩 1 時間を引く
     end
 
     it "半休の承認と撤回" do
@@ -136,6 +151,8 @@ RSpec.describe Clockings::SettleLateEarly do
 
   it "自動判定でない日に遅刻などの値を入れることと、知らない状態を、DB が拒む" do
     record = day("2026-08-03", late_early_status: :waived)
+    expect(record.tap { _1.is_late = false }).not_to be_valid
+    record.reload
     write = ->(attrs) { AttendanceRecord.transaction(requires_new: true) { record.update_columns(attrs) } }
     expect { write.call(is_late: false) }.to raise_error(ActiveRecord::StatementInvalid, /undetermined_late_early/)
     expect { AttendanceRecord.transaction(requires_new: true) { AttendanceRecord.connection.execute("UPDATE attendance_records SET late_early_status = 3") } }
@@ -149,13 +166,13 @@ RSpec.describe Clockings::SettleLateEarly do
       waive("2026-08-04", "2026-08-03", reason: "wrong_schedule")
       histories = AttendanceHistory.late_early_waived.order(:event_date)
       expect(histories.map { [ _1.event_date.day, _1.actor, _1.user, _1.note ] })
-        .to eq([ 3, 4 ].map { [ _1, hr, user, "遅刻・早退を「問わない」にした。前の状態: 未確認。理由: 所定の時刻が違う" ] })
+        .to eq([ 3, 4 ].map { [ _1, hr, user, "遅刻・早退を「問わない」にした（システムは判定しない。遅刻・早退の有無と、控除の要否は決めていない）。前の状態: 未確認。理由: 所定の時刻が違う" ] })
       body = Notification.late_early_waived.where(target_user: user).sole.body
-      expect(body).to include("人事太郎", "2026-08-03、2026-08-04", "なかったという意味ではありません", "理由: 所定の時刻が違う", "人事へ申し出て")
+      expect(body).to include("人事太郎", "2026-08-03、2026-08-04", "なかったという意味ではありません", "この操作では決まりません", "理由: 所定の時刻が違う", "人事へ申し出て")
 
       reopen("2026-08-03")
       expect(AttendanceHistory.late_early_reopened.sole.note).to eq("遅刻・早退を「未確認」に戻した。前の状態: 問わない。理由: 決め直す")
-      expect(Notification.late_early_reopened.where(target_user: user).sole.body).to include("2026-08-03", "未確認", "理由: 決め直す")
+      expect(Notification.late_early_reopened.where(target_user: user).sole.body).to include("2026-08-03", "遅刻・早退が付いたわけではありません", "この操作では決まりません", "理由: 決め直す")
     end
 
     it "人事が自分の日に行えば監査に残り、通知は送らない（#30）。退職者にも送らない" do

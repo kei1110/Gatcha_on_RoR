@@ -104,6 +104,10 @@ RSpec.describe AttendanceRecord, type: :model do
     end
   end
 
+  it "late_early_status の整数は固定（DB の CHECK が参照する）" do
+    expect(described_class.late_early_statuses).to eq("automatic" => 0, "unconfirmed" => 1, "waived" => 2)
+  end
+
   describe "proxy_clock_reason enum" do
     it "整数マッピングが固定" do
       expect(AttendanceRecord.proxy_clock_reasons).to eq(

@@ -15,18 +15,20 @@ module Clockings
       "holiday_work" => "休日の勤務",
       "wrong_work_date" => "勤務日のずれ",
       "retired" => "退職",
-      "none_by_clock" => "打刻からは遅刻と早退がない",
+      "none_by_clock" => "人事が打刻を見た限り、遅刻・早退は見当たらない",
       "other" => "その他"
     }.freeze
 
-    # 未確認の日。全休になった日と計算されていない日は、遅刻・早退を問う勤務がないので含めない
+    REASON_LIMIT = 200
+
+    # 未確認の日。全休になった日と計算されていない日は、遅刻・早退を問う勤務がないので、どちらの一覧にも含めない
     def self.undecided(user) = user.attendance_records.late_early_unconfirmed.counted_in_summary
-    def self.waived(user) = user.attendance_records.late_early_waived
+    def self.waived(user) = user.attendance_records.late_early_waived.counted_in_summary
 
     # reason = WAIVE_REASONS のキー。detail は other なら必須
     def self.waive(operator:, user:, dates:, reason:, detail: nil)
       label = WAIVE_REASONS[reason.to_s]
-      detail = detail.to_s.strip
+      detail = clean(detail)
       raise ReasonRequiredError if label.nil? || (reason.to_s == "other" && detail.empty?)
 
       new(operator, user, dates).call(from: :undecided, to: :waived, event_type: :late_early_waived,
@@ -34,11 +36,20 @@ module Clockings
     end
 
     def self.reopen(operator:, user:, dates:, reason:)
-      reason = reason.to_s.strip
+      reason = clean(reason)
       raise ReasonRequiredError if reason.empty?
 
       new(operator, user, dates).call(from: :waived, to: :unconfirmed, event_type: :late_early_reopened, reason:)
     end
+
+    # 追記専用の監査と本人への通知に残るので、文字列でない値（細工した params）と長すぎる文は受けない
+    def self.clean(text)
+      text = text.nil? ? "" : text
+      raise ReasonRequiredError unless text.is_a?(String) && text.strip.length <= REASON_LIMIT
+
+      text.strip
+    end
+    private_class_method :clean
 
     def initialize(operator, user, dates)
       @operator = operator
@@ -79,7 +90,7 @@ module Clockings
     def change(record, to, event_type, reason)
       previous = record.dup
       record.update!(late_early_status: to)
-      action = event_type == :late_early_waived ? "遅刻・早退を「問わない」にした。前の状態: 未確認" : "遅刻・早退を「未確認」に戻した。前の状態: 問わない"
+      action = event_type == :late_early_waived ? "遅刻・早退を「問わない」にした（システムは判定しない。遅刻・早退の有無と、控除の要否は決めていない）。前の状態: 未確認" : "遅刻・早退を「未確認」に戻した。前の状態: 問わない"
       note = [ action, "理由: #{reason}", ("本人による実行" if @operator.id == @user.id) ].compact.join("。")
       Clockings.record_history(event_type:, organization: @user.organization, user: @user, actor: @operator,
                                source: record, note:, previous:, current: record)
@@ -89,13 +100,16 @@ module Clockings
     def notify_user(event_type, reason)
       return if !@user.active? || @operator.id == @user.id
 
-      title, result = if event_type == :late_early_waived
-        [ "後から計算に入れた日の遅刻・早退を問わないことにしました", "遅刻・早退を「問わない」にしました。このシステムは、この日の遅刻と早退を判断しません（なかったという意味ではありません）" ]
+      title, result, meaning = if event_type == :late_early_waived
+        [ "後から計算に入れた日の遅刻・早退を、システムでは判定しないことにしました", "「問わない」にしました",
+          "このシステムは、この日の遅刻・早退を判定しません。遅刻・早退がなかったという意味ではありません" ]
       else
-        [ "後から計算に入れた日の遅刻・早退を「未確認」に戻しました", "「問わない」としていた遅刻・早退を「未確認」に戻しました" ]
+        [ "後から計算に入れた日の遅刻・早退を「未確認」に戻しました", "「問わない」から「未確認」に戻しました",
+          "遅刻・早退を判定していない状態です。遅刻・早退が付いたわけではありません" ]
       end
       Notifier.call(target_user: @user, subject_user: @operator, priority: :informational, source_type: event_type, title:,
-                    body: "#{@operator.name} さんが次の日の#{result}: #{@dates.join("、")}。理由: #{reason}。内容が違うときは、人事へ申し出てください。")
+                    body: "#{@operator.name} さんが、#{@dates.join("、")} の遅刻・早退を#{result}。理由: #{reason}。#{meaning}。" \
+                          "賃金の控除や支払いをどうするかは、この操作では決まりません。内容が違うときは、人事へ申し出てください。")
     rescue StandardError => e
       Rails.logger.error("[Notifier] producer 通知失敗 source_type=#{event_type} user=#{@user.id}: #{e.class}: #{e.message}")
     end

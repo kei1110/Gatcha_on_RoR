@@ -9,7 +9,7 @@ module Admin
       back_to_list "選んだ日がないか、すでに変わった日が含まれています。一覧から選び直してください"
     end
     rescue_from Clockings::SettleLateEarly::ReasonRequiredError do
-      back_to_list "理由を入力してください（「その他」を選んだときは、内容も要ります）。日も選び直してください"
+      back_to_list "理由を #{Clockings::SettleLateEarly::REASON_LIMIT} 文字までで入力してください（「その他」を選んだときは、内容も要ります）。日も選び直してください"
     end
 
     def create

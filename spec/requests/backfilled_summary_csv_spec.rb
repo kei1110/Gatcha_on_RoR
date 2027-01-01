@@ -53,7 +53,7 @@ RSpec.describe "後から計算に入れた日のある月次 CSV", type: :reque
   it "印を付けなければ、その社員の行だけが抜ける（#27）" do
     submit(member, "2026-08")
     confirm
-    expect(box.text).to include("補正太郎", "2026-08-03", "1 か月分", "不足分を別に支払って", "控除しないでください")
+    expect(box.text).to include("補正太郎", "2026-08-03", "1 か月分", "不足分を別に支払って", "差だけで控除を決めないでください")
     expect(box.css("tbody tr").map { _1.css("td").map(&:text).first(2) }).to eq([ %w[締めの値 16.0], %w[計算に入れた日を除いた値 8.0] ])
     get page.css("a").find { _1.text.include?("1 人の行を除いて") }["href"], headers: headers
     expect(csv?).to be(true)

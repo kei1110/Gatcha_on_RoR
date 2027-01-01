@@ -97,6 +97,7 @@ class AttendanceRecord < ApplicationRecord
   # 同日 uniqueness のモデル検証は意図的に置かない — TOCTOU で race に勝てないため
   # unique index [user_id, work_date] + RecordNotUnique rescue（Clockings::ClockIn）が一次防衛
   validate :clock_out_not_before_clock_in
+  validate :late_early_columns_only_when_automatic
   validate :leave_type_only_on_leave_status
   validate :absence_reason_only_on_absent
   validate :user_must_belong_to_same_organization
@@ -129,6 +130,14 @@ class AttendanceRecord < ApplicationRecord
 
   def leave_status? = LEAVE_STATUSES.include?(status)
   def clockless_status? = NO_CLOCK_STATUSES.include?(status)
+
+  # 自動判定でない日は、所定の時刻から決まる 5 列を持たない（DB の CHECK と対）
+  def late_early_columns_only_when_automatic
+    return if late_early_automatic?
+    return if [ is_late, late_minutes, is_early_leave, early_leave_minutes, scheduled_overtime_hours ].all?(&:nil?)
+
+    errors.add(:late_early_status, "が自動判定でない日に、遅刻・早退・所定外残業は入れられません")
+  end
 
   def leave_type_only_on_leave_status
     return if leave_type_id.nil? || leave_status?

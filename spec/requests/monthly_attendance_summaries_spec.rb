@@ -719,7 +719,7 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
         get monthly_attendance_summary_path(summary), headers: host_headers
         expect(response.body).to include(detail_csv_monthly_attendance_summary_path(summary))
         guidance = Nokogiri::HTML(response.body).at_css("#detail-csv-guidance").text
-        expect(guidance).to include("遅刻分・早退分だけで決めず", "「未確認」か「問わない」の日と、半休の日", "重ねて支払わないでください", "所定が空欄の日", "差をそのまま控除せず", "管理監督者")
+        expect(guidance).to include("遅刻分・早退分だけで決めず", "「未確認」「問わない」の日は", "重ねて支払わないでください", "所定が空欄の日", "差をそのまま控除せず", "管理監督者")
       end
     end
   end

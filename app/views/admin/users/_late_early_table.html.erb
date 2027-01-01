@@ -8,7 +8,7 @@
           <td class="whitespace-nowrap pr-3"><%= label_tag "#{prefix}_#{record.work_date}", record.work_date %></td>
           <td class="whitespace-nowrap pr-3"><%= record.clock_in ? backfill_time(record.clock_in, @user) : "—" %></td>
           <td class="whitespace-nowrap pr-3"><%= record.clock_out ? backfill_time(record.clock_out, @user) : "—" %></td>
-          <td class="pr-3"><%= scheduled_times(record) %></td>
+          <td class="pr-3"><%= scheduled_times(record, @late_early_day_types) %></td>
           <td class="whitespace-nowrap"><%= record.actual_work_hours ? "#{record.actual_work_hours} 時間" : "—" %></td>
         </tr>
       <% end %>
