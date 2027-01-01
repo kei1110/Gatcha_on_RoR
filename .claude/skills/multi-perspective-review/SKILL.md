@@ -24,7 +24,7 @@ description: 実装・SPEC・plan・PR を複数の独立した視点からレ�
 
 1. **scope 確定** — 引数（PR 番号 / パス / "spec" / "plan"）or `git diff`
 2. **視点選定** — Default 3 + 条件付き（diff 内容で自動判定）
-3. **並列 critique** — 各視点を独立した subagent で起動（**dispatch prompt は下の「dispatch prompt 定型」を使う**）。**互いの結論を見せない**（多様性を担保し、追従バイアスを防ぐ）。各 subagent には対象と当該視点のレンズのみ与える。**事実主張の原典検証を義務化**: 対象文書の事実主張（「既存」「終端」「実在する」等の SPEC・実コード参照）は原典/実コードで検証させ、各指摘に **Confirmed（実コードで確認済）/ Plausible（要追検証）** を明記させる — 内在論理だけの批評は設計の誤前提を素通しする（DEVELOPMENT_WORKFLOW「実挙動検証の義務」の設計レビュー版）
+3. **並列 critique** — 各視点を独立した subagent で起動（**dispatch prompt は下の「dispatch prompt 定型」を使う**）。**互いの結論を見せない**（多様性を担保し、追従バイアスを防ぐ）。各 subagent には対象と当該視点のレンズのみ与える。**事実主張の原典検証を義務化**: 対象文書の事実主張（「既存」「終端」「実在する」等の SPEC・実コード参照）は原典/実コードで検証させ、各指摘に **Confirmed（実コードで確認済）/ Plausible（要追検証）** を明記させる — 内在論理だけの批評は設計の誤前提を素通しする（DEVELOPMENT_WORKFLOW「レビューの規約」の設計レビュー版）
 4. **統合報告** — 視点横断の table にマージ。**Plausible の High 以上は主エージェントが実行して確かめ、Confirmed になったものだけ採用する**（確かめられなければその旨を残す）。**視点間相互作用検査を一巡**: 視点 A の推奨が視点 B（または既存設計）の担保する不変条件を壊さないかを確認してから採用/binding 化する — 発見は並列・整合は直列
 
 ## dispatch prompt 定型（手順 3 で各視点 subagent に送る文面の骨格。REQUIRED を全て埋めて送信する）
@@ -43,7 +43,7 @@ REQUIRED-4 出力: 各指摘 = file:line + 要約 + 具体的な失敗シナリ�
 問題ゼロなら「確認した観点と安全と判断した根拠」を列挙せよ。
 ```
 
-（REQUIRED-1 は DEVELOPMENT_WORKFLOW「効率化 5 項目」③の定型句。検証の役割分担と罠台帳注入が落ちないよう定型に埋め込んでいる）
+（REQUIRED-1 は DEVELOPMENT_WORKFLOW「レビューの規約」の定型句。検証の役割分担と罠台帳注入が落ちないよう定型に埋め込んでいる）
 
 ## 接ぎ目モード（seam — DEVELOPMENT_WORKFLOW「接ぎ目レビュー」から呼ばれる変種）
 

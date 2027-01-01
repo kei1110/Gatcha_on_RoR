@@ -6,12 +6,7 @@
 
 - **管理単位 = スライス（1 スライス = 1 ブランチ = 1 PR）。** 縦に切る（モデル＋サービス＋UI＋spec が揃って初めて「動く」単位）。下表のチェックボックスと PR 番号が進捗記録のすべて
 - **更新タイミング:** スライスの PR に本書の該当行更新（チェック + PR 番号）を含めてからマージする。**横断バックログの項目を副産物として消化した PR は、該当バックログ行の [x] 化・記述更新も同梱する**（4-2c-3b が「欠勤確定の取消」行を消化したのに転記されなかった 2026-07-23 監査の再発防止）。別途の進捗管理ツール（Issues / Projects）は使わない（割り込み課題・バグのみ Issue 化してよい）
-- **スライスの進め方（1 サイクル）:**
-  1. brainstorm（`superpowers:brainstorming`）→ 設計判断が多いものは設計仕様を `docs/superpowers/specs/` に残す（Phase 0a と同形式・多視点レビュー `/multi-perspective-review` を通す）
-  2. `superpowers:writing-plans` → `docs/superpowers/plans/` に実装計画
-  3. 実装（TDD・spec 雛形は `/gen-spec`）→ `/preflight` → PR（squash マージ・CI 必須）
-  4. 小さなスライス（CRUD 1 画面程度）は 1 を省略し plan から始めてよい
-- **レビューの掛け方:** models / jobs / migration に触れたら `tenant-isolation-reviewer`、§8 関連（calculator・compliance・OrganizationSetting）に触れたら `labor-law-compliance-reviewer` + `/legal-citation-audit`、状態 enum・Approvable・AASM・撤回/締めに触れたら `approval-engine-reviewer`（トリガーの正本は CLAUDE.md「レビュアー起動トリガー表」）。フェーズ完了時に `/spec-check` で SPEC との乖離を確認
+- **スライスの進め方とレビューの掛け方:** [DEVELOPMENT_WORKFLOW.md](DEVELOPMENT_WORKFLOW.md) が正（着手時に「流れを選ぶ」）。フェーズ完了時に `/spec-check` で SPEC との乖離を確認する
 - **凡例:** `[x]` マージ済み / `[ ]` 未着手。着手中はブランチが存在することで表現（中間状態を本書に書かない）
 
 ## フェーズとスライス
@@ -99,7 +94,7 @@
 - [x] **代理退勤バナーの夜勤エッジ**（→ **4-2d で消化**: バナー自体を撤去し `proxy_clocked` 通知へ一本化・夜勤エッジは表示機構ごと消滅）: `ProxyClockOut` は `working_within((today-1)..today)` で対象を取るため夜勤は `work_date = today-1` 行が対象になり得るが、ホームのバナー解決は `@state.today_record`（= `find_by(work_date: today)` 厳密一致・`app/controllers/home_controller.rb:19`）ゆえ前日 work_date 行への代理**退勤**がバナーに出ない（Phase 1 spec-check 検出・実コード裏取り済）。代理退勤そのもの（record 更新・AttendanceHistory 監査証跡）は正常で、欠けるのは表示のみ。バナーは Phase 1 前倒しの暫定 → **Phase 4-1 通知基盤で恒久解決（暫定バナーを置換）**。早期に直すなら home_controller のバナー解決を working/window ベースへ
 - [ ] **社員一覧の未割当バッジ + 期限切れ先読み**: 0b-4 は社員詳細バナーのみ（述語 = `effective_on`）。一覧バッジは Phase 1 の打刻導線で実害が出てから、「N 日以内に割当終了 + 後継なし」の先読み通知は Phase 4-1 の通知基盤接続後（0b-4 労務レビュー）
 - [x] **割当隙間日の遡及補正**（PR #101）: 無割当の期間に打たれた打刻（`work_pattern_id` が NULL）を、人事が社員詳細で選んで計算に入れられるようにした（SPEC §6.1）。遅刻・早退は「未確認」。二重払いを防ぐため、その社員の行は月次 CSV に既定で入れない（§6.4）。設計: `docs/superpowers/specs/2027-01-01-backfill-unassigned-pattern-design.md`
-- [ ] **後から計算に入れた日の遅刻・早退の申請と承認**: 本人が申請し、承認されたら付ける。遅刻がなかった日を人事が確認済みにする終わり方も要る。`late_early_status` の末尾に値を足す（社労士確認 #39(a)）
+- [ ] **後から計算に入れた日の遅刻・早退の申請と承認**: 本人が申請し、承認されたら付ける。遅刻がなかった日を人事が確認済みにする終わり方も要る。`late_early_status` の末尾に値を足す（社労士確認 #39(a)）。**着手前に接ぎ目レビューを行う**（PR #101 が共有モデルに enum と CHECK 制約を足し、この行がそれを使うため。発動条件 1・2）
 - [ ] **割当変更履歴**: 過去に食い込む日付編集が監査証跡ゼロで可能（労基法 109 条の趣旨・社労士確認 #12-(b)）。Phase 1-3 AttendanceHistory 設計時に同棲で判断 — 履歴機構を二系統作らない（0b-4 設計 §0）
 - [ ] **fiscal_year_end_month の変更禁止への格上げ**: 0b-5 は CompanyCalendar の自動再計算で出荷。**Phase 2-2（LeaveBalance）着手時に「残高が存在したら変更禁止」へ格上げを再判断**（0b-5 設計 §0・社労士確認 #13）
 - [ ] **organization_settings 残カラムの追加様式**: 消費する Phase の PR が検証・既定値・意味論ごと同梱（4-1 email_enabled 方式）。36 協定系 4 カラムは追加しない（4-3a 設計 D7。判定は `Compliance::LegalLimits` を使う）

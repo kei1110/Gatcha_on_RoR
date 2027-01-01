@@ -17,7 +17,7 @@ Salesforce 2GP 勤怠パッケージ「Gatcha」を **Ruby on Rails 8 マルチ�
 - [docs/SPEC.md](docs/SPEC.md) — 仕様の single source of truth（§0〜§16・多視点レビュー反映・原典照合済み・SF 知識なしで自立）。コードの置き場所は §2.3
 - [docs/ROADMAP.md](docs/ROADMAP.md) — 進行管理の SSOT（フェーズ→スライス分解・現在地・1 スライス = 1 PR）
 - [docs/RAILS_GOTCHAS.md](docs/RAILS_GOTCHAS.md) — 実際に踏んだ/仕留めた罠台帳（WHAT/WHY/HOW・verified 日付き）。**計画とレビューのプロンプトに注入し、新しい罠は修正と同じ PR で追記**
-- [docs/DEVELOPMENT_WORKFLOW.md](docs/DEVELOPMENT_WORKFLOW.md) — スライス実行体制の規約（役割分担・haiku 転写・レビュー実挙動検証義務など。0b-5/1-1 で実測検証済み）
+- [docs/DEVELOPMENT_WORKFLOW.md](docs/DEVELOPMENT_WORKFLOW.md) — 開発の進め方の規約（流れの選び方・規則を変えるとき・レビューの規約・サブエージェントへの渡し方）。実測の記録は [docs/RULE_CHANGE_LOG.md](docs/RULE_CHANGE_LOG.md)
 - [docs/LABOR_LAW_REVIEW_NOTES.md](docs/LABOR_LAW_REVIEW_NOTES.md) — 社労士確認事項（解釈・運用判断）。**追記前に `grep -n "^### #"` と冒頭テーブルの両方で最大番号を確認**（番号は二段構えで衝突しやすい）。条文を根拠に引くときは「その条文が実際に命じている内容」を原典で確認する
 - [docs/LABOR_LAW_REVIEW_REPORT.md](docs/LABOR_LAW_REVIEW_REPORT.md) — ChatGPT deep-research による社労士チェックリスト検証報告（2026-06-13・原典再照合の入力資料。確定結論は LABOR_LAW_REVIEW_NOTES.md が正）
 - [docs/MCP_SETUP.md](docs/MCP_SETUP.md) — MCP サーバー設定と有効化手順
@@ -50,7 +50,7 @@ bin/rails console                                   # 起動後まず鉄則 3 �
 - このリポジトリのコミットは **kei1110 <eoh2145@gmail.com>**（local config 済み・グローバル設定とは別）
 - gh CLI はアカウント 2 つ登録（kei1110 / sub-account）。**PR・API 操作の前に `gh api user --jq .login` で active を確認**し、違えば `gh auth switch -u kei1110`（エラーを待たない — 別 identity で PR を作ると 2 つの identity が公開物で結びつく）
 
-## レビュアー起動トリガー表（.claude/agents/・読み取り専用・DEVELOPMENT_WORKFLOW「マージ前最終」の正本・各 agent frontmatter が参照するトリガー SSOT）
+## レビュアー起動トリガー表（.claude/agents/・読み取り専用・DEVELOPMENT_WORKFLOW「どの流れでも行うこと」の正本・各 agent frontmatter が参照するトリガー SSOT）
 
 スライスが**実際に触れた面**（`git diff main...HEAD --name-only`）から導出する。複数行に該当したら**該当レビュアーをすべて**起動:
 
@@ -77,9 +77,9 @@ bin/rails console                                   # 起動後まず鉄則 3 �
 - **rails MCP:** `rails-mcp-server` は版管理ツール経由で起動し、cwd の `.ruby-version` で Ruby を解決 → プロジェクト直下で起動されること。**Ruby アップグレード時は新 Ruby へ `gem install rails-mcp-server` で入れ直す**（Bundler 管理外の実行系ツールゆえ bundle では追従しない。怠ると `/mcp` が `Failed to reconnect: -32000` で死ぬ。詳細は docs/RAILS_GOTCHAS.md「Ruby / ツールチェーン」）
 
 ## ワークフロー
-実装は SPEC §15 のフェーズを docs/ROADMAP.md のスライス（1 スライス = 1 ブランチ = 1 PR・squash マージ）で進める。各スライスは brainstorm →（大物は specs/ に設計 + 多視点レビュー）→ writing-plans → 実装 → `/preflight` → PR。**PR に ROADMAP の該当行更新（チェック + PR 番号）を含めてからマージ**。設計・計画は docs/superpowers/{specs,plans}/ に日付付きで蓄積。現在地と次の一歩は ROADMAP が正。
+実装は SPEC §15 のフェーズを docs/ROADMAP.md のスライス（1 スライス = 1 ブランチ = 1 PR・squash マージ）で進める。着手時に docs/DEVELOPMENT_WORKFLOW.md「流れを選ぶ」で、小さな修正・規則の変更・大きなスライスのどれかを決める。**PR に ROADMAP の該当行更新（チェック + PR 番号）を含めてからマージ**。設計・計画は docs/superpowers/{specs,plans}/ に日付付きで蓄積。現在地と次の一歩は ROADMAP が正。
 
-**打刻・勤務日・集計・締めの規則を変えるとき**（不具合の修正も含む）は、ユーザーに案の承認を求める前に docs/DEVELOPMENT_WORKFLOW.md「規則を変えるとき」の 3 つ（事例の表・崩れる前提・案のレビュー）を済ませる。
+**打刻・勤務日・集計・締めの規則を変えるとき**（不具合の修正も含む）は、ユーザーに案の承認を求める前に docs/DEVELOPMENT_WORKFLOW.md「規則を変えるとき」の 1〜3（事例の表・崩れる前提・案のレビュー）を済ませる。
 
 **サブエージェント運用の 4 か条**（フックはサブエージェント内でも効くが、Edit / Write 以外の書き換えやテスト実行は見ないため指示で補う）:
 1. ステップ完了ごとに**即コミット**（セッション上限による中断でもステージ未満の状態を残さない）
