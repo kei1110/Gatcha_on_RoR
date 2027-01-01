@@ -61,20 +61,20 @@ module MonthlyAttendanceSummariesHelper
   # 退職した社員の締めに添える注意（MonthlySummaries::RetireeCarryovers）。月次 CSV の確認の指紋にもこの文を使う。
   # 支払い済みかどうかは分からないので、金額の補い方は示さない
   def retiree_notes(summary, carryovers)
-    carryovers.map { carryover_note(_1, summary.user) } +
+    carryovers.flat_map { carryover_notes(_1, summary.user) } +
       [ ("所定出勤日数には、退職後の日も含まれることがあります。所定と出勤の日数の差だけで、控除や支給を決めないでください" if summary.retired_without_work?) ].compact
   end
 
   private
 
-  def carryover_note(carryover, user)
+  def carryover_notes(carryover, user)
     [
       carryover.outgoing? ? outgoing_hours(carryover) : incoming_hours(carryover),
       ("後から計算に入れた日があるため、#{carryover.to.label} の月次 CSV には、人事が選んだときだけこの社員の行が入ります" if carryover.outgoing? && carryover.following && carryover.backfilled?),
       "この週の労働時間は、#{carryover.worked_labels.join(" と ")} の総労働で数えます",
       ("申請のない法定休日の出勤（#{carryover.unapproved_holidays.join("、")}）を含みます。休日労働として支払うときは、同じ時間を重ねて数えないでください" if carryover.unapproved_holidays.any?),
-      carryover_payment(carryover, user)
-    ].compact.join("。")
+      *carryover_payment(carryover, user)
+    ].compact
   end
 
   def carryover_week(carryover) = carryover.week.minmax.map { _1.strftime("%-m/%-d") }.join("〜")
@@ -103,12 +103,12 @@ module MonthlyAttendanceSummariesHelper
 
   def carryover_payment(carryover, user)
     if user.exempt_from_overtime
-      "管理監督者として登録されています。管理監督者にあたる人には、時間外と休日の割増の規定は適用されません（深夜の割増は必要です）。この時間を支払うかは、社内の扱いを確かめてください"
+      [ "管理監督者として登録されています。管理監督者にあたる人には、時間外と休日の割増の規定は適用されません（深夜の割増は必要です）。この時間を支払うかは、社内の扱いを確かめてください" ]
     elsif !carryover.outgoing?
-      "退職のときなどに支払い済みの分があれば、月次 CSV の値で支払うと二重になります。基本の賃金と割増のそれぞれについて、支払いが済んでいるかを確かめてください"
+      [ "退職のときなどに支払い済みの分があれば、月次 CSV の値で支払うと二重になります。基本の賃金と割増のそれぞれについて、支払いが済んでいるかを確かめてください" ]
     else
-      "退職した人の賃金は、本人などの権利者から請求があれば、7 日以内に支払う定めがあります（労基法 23 条 1 項）。請求がないときの支払日も、社内の定めを確かめてください。" +
-        (carryover_lost?(carryover) ? "支払いが済んでいなければ、人事が給与計算へ直接入れてください" : "先に支払うときは、#{carryover.to.label} の CSV で重ねて支払わないよう、給与の記録に残してください")
+      [ "退職した人の賃金は、本人などの権利者から請求があれば、7 日以内に支払う定めがあります（労基法 23 条 1 項）。請求がないときの支払日も、社内の定めを確かめてください",
+        (carryover_lost?(carryover) ? "支払いが済んでいなければ、人事が給与計算へ直接入れてください" : "先に支払うときは、#{carryover.to.label} の CSV で重ねて支払わないよう、給与の記録に残してください") ]
     end
   end
 
