@@ -78,7 +78,9 @@ RSpec.describe Compliance::OvertimeJudgement do
       expect(verdict).to have_attributes(status: :exceeded, counted: 83)
       # 平均の大きさより、結果の重さを先に見る
       light = figure(70, without_break: 85)
-      expect(judge(figure(0, unknown: true), light, light)[:average_80]).to have_attributes(status: :needs_review)
+      verdict = judge(figure(0, unknown: true), light, light)[:average_80]
+      expect(verdict).to have_attributes(status: :needs_review)
+      expect(verdict.figures.size).to eq(3)
     end
   end
 

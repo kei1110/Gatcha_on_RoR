@@ -17,34 +17,51 @@ module OvertimeLimitsHelper
     monthly_60: [ "対象", "60 時間を超えた分は 50% 以上の割増の対象です" ]
   }.freeze
 
+  BREAK_CHECK = "要確認（休憩）は、集計した値では上限以内ですが、所定の休憩を取っていなかった場合は超えます。休憩を取れていたかを確かめてください"
+
   def overtime_limit_label(verdict)
     { exceeded: OVERTIME_LIMIT_EXCEEDED.fetch(verdict.kind).first, needs_review: "要確認", break_only: "要確認（休憩）" }.fetch(verdict.status)
   end
 
   def overtime_limit_value(verdict, value = verdict.counted)
-    case verdict.kind
-    when :months_over_45 then "#{value} 回"
-    when :average_80 then "#{verdict.figures.size} か月平均 #{limit_hours(value.ceil(2))}" # 80 をわずかに超えた値を 80.00 と示さない
-    else limit_hours(value)
-    end
+    return "#{value} 回" if verdict.kind == :months_over_45
+
+    hours = limit_hours(value, atleast: verdict.kind == :monthly_100)
+    verdict.kind == :average_80 ? "#{verdict.figures.size} か月平均 #{hours}" : hours
   end
 
-  def limit_hours(hours) = "#{number_with_precision(hours, precision: 2)} 時間"
+  # 上限はどれも整数なので、丸めて整数になるときだけ、判定と食い違って見えない側へ寄せる
+  # （45.0014 の超過を 45.00、99.9971 の 100 時間未満を 100.00 と示さない）。atleast: ちょうどで超える判定
+  def limit_hours(hours, atleast: false)
+    rounded = hours.round(2)
+    rounded = atleast ? hours.floor(2) : hours.ceil(2) if rounded == rounded.to_i
+    "#{number_with_precision(rounded, precision: 2)} 時間"
+  end
+
+  # 値に関わる期。最初の期の、期初の週の前の側にある日のために、その前の期も入れる
+  def overtime_limit_periods(row) = [ row.figures.first.period.prev, *row.figures.map(&:period) ]
 
   # 判定の値と並べて示すこと（確かめる日や、値に含まれる時間）。「要確認」の理由（Verdict#reasons）は、必ずこのどれかで説明する
   def overtime_limit_notes(row, summaries)
+    exceeded, others = row.verdicts.partition(&:exceeded?)
+    review = others.select(&:needs_review?)
     [
-      *row.verdicts.select(&:needs_review?).flat_map(&:figures).uniq.flat_map(&:uncounted).uniq.sort_by(&:work_date)
-          .map { uncounted_limit_note(row, _1, summaries) },
-      *next_week_notes(row), from_previous_note(row), unrequested_holiday_note(row), *flextime_notes(row),
-      ("いま勤務中の記録があります。退勤すると値が変わります" if row.on_duty)
+      *review.flat_map(&:figures).uniq.flat_map(&:uncounted).uniq.sort_by(&:work_date).map { uncounted_limit_note(row, _1, summaries) },
+      *review.flat_map { |verdict| verdict.next_week.map { next_week_note(_1, verdict.basis) } },
+      *by_kinds(exceeded) { from_previous_note(_1) },
+      *by_kinds(exceeded) { unrequested_holiday_note(_1) },
+      *flextime_notes((exceeded + review).flat_map(&:figures).uniq),
+      (BREAK_CHECK if others.any? { _1.status == :break_only }),
+      (on_duty_note if row.on_duty)
     ].compact.uniq
   end
+
+  def on_duty_note = "いま勤務中の記録があります。退勤すると値が変わります"
 
   private
 
   def uncounted_limit_note(row, record, summaries)
-    label = row.figures.map(&:period).find { _1.range.cover?(record.work_date) }&.label
+    label = overtime_limit_periods(row).find { _1.range.cover?(record.work_date) }&.label
     summary = summaries[[ row.user.id, label ]]
     note = if AttendanceRecord::WORKED_STATUSES.include?(record.status) then uncounted_note(record, summary)
     else "#{record.absent? ? "欠勤" : "休暇"}ですが打刻があります。働いた時間があるかを確かめてください"
@@ -52,46 +69,46 @@ module OvertimeLimitsHelper
     safe_join([ "#{record.work_date}: #{note}", (link_to("締めの詳細", monthly_attendance_summary_path(summary), class: "text-blue-600 hover:underline") if summary) ].compact, " ")
   end
 
-  def next_week_notes(row)
-    row.verdicts.select { _1.reasons.include?(:next_week) }.flat_map do |verdict|
-      figures = verdict.kind == :months_over_45 ? verdict.figures : verdict.figures.last(1)
-      basis = limit_basis(verdict)
-      figures.select { _1.estimated.public_send(basis).next_hours.positive? }.map do |figure|
-        last = figure.period.range.last
-        "#{last.beginning_of_week(:sunday).strftime("%-m/%-d")} からの週の #{limit_hours(figure.estimated.public_send(basis).next_hours)}は " \
-          "#{figure.period.next.label} の期に付けています。#{figure.period.label} に足すと、上限を超えることがあります"
-      end
+  # 判定ごとに値の範囲が違うので、どの判定の話かを先に書く。同じ文になる判定は 1 つにまとめる
+  def by_kinds(verdicts)
+    verdicts.group_by { yield _1 }.filter_map do |note, list|
+      "#{list.map { OVERTIME_LIMIT_NAMES.fetch(_1.kind) }.join("・")}: #{note}" if note
     end
   end
 
-  def from_previous_note(row)
-    verdict = row.verdicts.find { _1.exceeded? && from_previous_hours(_1).positive? }
-    return unless verdict
+  def next_week_note(figure, basis)
+    label, following = figure.period.label, figure.period.next.label
+    week = "#{figure.period.range.last.beginning_of_week(:sunday).strftime("%-m/%-d")} からの週の"
+    hours = figure.estimated.public_send(basis).next_hours
+    moved = if hours == figure.counted.public_send(basis).next_hours then "#{week} #{limit_hours(hours)}は #{following} の期に付けています"
+    else "集計に入っていない日を足すと、#{week} #{limit_hours(hours)}が #{following} の期に付きます"
+    end
+    "#{moved}。#{label} に足すと、上限を超えることがあります"
+  end
+
+  def from_previous_note(verdict)
+    hours = verdict.figures.first.from_previous.public_send(verdict.basis)
+    return unless hours.positive?
 
     previous = verdict.figures.first.period.prev.label
-    "#{previous} の期に働いた #{limit_hours(from_previous_hours(verdict))}を含みます。#{previous} の判定でも同じ時間を足していることがあり、どちらか一方の期の時間です"
+    "#{previous} の期に働いた #{limit_hours(hours)}を含みます。#{previous} の判定でも同じ時間を足していることがあり、どちらか一方の期の時間です"
   end
 
-  def from_previous_hours(verdict) = verdict.figures.first.from_previous.public_send(limit_basis(verdict))
+  # 時間外だけの判定と合算の判定では、休日労働にあたるときの動きが逆になる（社労士確認 #30）
+  def unrequested_holiday_note(verdict)
+    figures = verdict.figures.select { _1.unrequested_holiday.public_send(verdict.basis).positive? }
+    return if figures.empty?
 
-  def unrequested_holiday_note(row)
-    verdict = row.verdicts.select(&:exceeded?).max_by { unrequested_holiday_hours(_1) }
-    return unless verdict && unrequested_holiday_hours(verdict).positive?
-
-    dates = verdict.figures.flat_map(&:unrequested_holiday_dates).map { _1.strftime("%-m/%-d") }.join("、")
-    "申請のない法定休日の労働（#{dates}）を #{limit_hours(unrequested_holiday_hours(verdict))}含みます。振替などで休日労働にあたらなければ、値が変わります"
+    dates = figures.flat_map(&:unrequested_holiday_dates).map { _1.strftime("%-m/%-d") }.join("、")
+    "申請のない法定休日の労働（#{dates}）を #{limit_hours(figures.sum { _1.unrequested_holiday.public_send(verdict.basis) })}含みます。" +
+      (verdict.basis == :combined ? "振替などで休日労働にあたらなければ、値が変わります" : "休日労働にあたる場合は、この時間が外れて値が小さくなります")
   end
 
-  def unrequested_holiday_hours(verdict) = verdict.figures.sum { _1.unrequested_holiday.public_send(limit_basis(verdict)) }
-
-  def flextime_notes(row)
-    figures = row.verdicts.select { _1.exceeded? || _1.needs_review? }.flat_map(&:figures).uniq
+  def flextime_notes(figures)
     [
       ("フレックスの日は、期間の総枠（暦日数 ÷ 7 × 40 時間）を超えた時間で計算しています。月次サマリと CSV は日ごとの 8 時間超で計算しているので、一致しません。" \
        "割増の支払いは別に確かめてください。清算期間が 1 か月でない場合や、完全週休 2 日の特例を使う場合は、値が変わります" if figures.any?(&:flextime)),
       ("期の途中で通常とフレックスが変わったため、時間外を正確に計算できません。実際はこれより長いことがあります" if figures.any?(&:mixed))
     ]
   end
-
-  def limit_basis(verdict) = %i[monthly_100 average_80].include?(verdict.kind) ? :combined : :overtime
 end

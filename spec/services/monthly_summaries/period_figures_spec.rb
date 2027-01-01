@@ -122,6 +122,9 @@ RSpec.describe MonthlySummaries::PeriodFigures do
       record = create(:attendance_record, :done, user: create(:user), work_date: Date.new(2026, 3, 2), actual_work_hours: 8,
                       legal_overtime_hours: 0, deep_night_hours: 0)
       expect { figures(records: [ record ]) }.to raise_error(ArgumentError, /別の社員/)
+      # 退勤のない記録は計算に渡らないので、受け取ったところで止める
+      open = create(:attendance_record, user: create(:user), work_date: Date.new(2026, 3, 3), clock_in: Time.utc(2026, 3, 3))
+      expect { figures(records: [ open ]) }.to raise_error(ArgumentError, /別の社員/)
     end
   end
 end

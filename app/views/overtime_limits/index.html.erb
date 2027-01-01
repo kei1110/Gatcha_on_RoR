@@ -45,26 +45,30 @@
       <% end %>
     </ul>
   <% else %>
-    <p class="mt-6 rounded border border-gray-300 p-4 text-sm">上限を超えた人と、確かめる必要のある人はいません。</p>
+    <p class="mt-6 rounded border border-gray-300 p-4 text-sm">
+      <%= "計算できた人の中に、" if @failed.any? %>上限を超えた人<%= @rows[:break_only] ? "はいません。休憩を確かめる人が下にいます。" : "と、確かめる必要のある人はいません。" %>
+    </p>
   <% end %>
 
   <% if (break_only = @rows[:break_only]) %>
     <details class="mt-4 rounded border border-gray-300 p-3 text-sm">
       <summary class="cursor-pointer">要確認（休憩）: <%= break_only.size %> 人</summary>
-      <p class="mt-2 text-gray-600">集計した値では上限以内ですが、所定の休憩を取っていなかった場合は超えます。休憩を取れていたかを確かめてください。</p>
+      <p class="mt-2 text-gray-600"><%= OvertimeLimitsHelper::BREAK_CHECK %></p>
       <ul class="mt-2 list-disc space-y-1 pl-5">
         <% break_only.each do |row| %>
-          <li><%= row.user.employee_code %> <%= row.user.name %>:
-            <%= row.verdicts.select { _1.status == :break_only }.map { "#{OvertimeLimitsHelper::OVERTIME_LIMIT_NAMES.fetch(_1.kind)}（#{overtime_limit_value(_1)} → #{overtime_limit_value(_1, _1.without_break)}）" }.join("、") %></li>
+          <li><%= row.user.employee_code %> <%= row.user.name %><%= "（退職）" unless row.user.active? %>:
+            <%= row.verdicts.select { _1.status == :break_only }.map { "#{OvertimeLimitsHelper::OVERTIME_LIMIT_NAMES.fetch(_1.kind)}（#{overtime_limit_value(_1)} → #{overtime_limit_value(_1, _1.without_break)}）" }.join("、") %>
+            <%= "。#{on_duty_note}" if row.on_duty %></li>
         <% end %>
       </ul>
     </details>
   <% end %>
-  <p class="mt-4 text-sm"><%= "いまのところ" unless @period.ended? %>上限以内: <%= @rows.fetch(:within, []).size %> 人</p>
+  <p class="mt-4 text-sm"><%= "いまのところ" unless @period.ended? %>上限以内: <%= @rows.fetch(:within, []).size %> 人<%= "（うち勤務中の記録がある人 #{@on_duty_count} 人）" if @on_duty_count.positive? %></p>
 
   <div class="mt-6 rounded bg-gray-50 p-3 text-xs leading-relaxed text-gray-600">
     法定の上限との比較です。自社の協定で決めた時間とは比べていません。1 か月は締め期間、1 年は会社の年度で数え、事業場が変わっても合算しています。
     管理監督者は、いまの区分で年度全体を除き、外れた人は以前の時間も数えています。利用開始前と、ほかの会社での労働は含みません。
-    休憩は勤務パターンの所定時間を引いています。変形労働時間制と、研究開発・自動車運転・建設・医師などの特例は扱っていません。
+    休憩は勤務パターンの所定時間を引いています。「休憩を引かない値」には、期末の週の時間と、集計に入っていない日の時間も入ります。
+    フレックスは締め期間全体の総枠で数えるため、期の途中で入社・退職した人では少なめに出ます。会社カレンダーに登録のない法定休日の労働は、休日労働として数えません。変形労働時間制と、研究開発・自動車運転・建設・医師などの特例は扱っていません。
   </div>
 </div>

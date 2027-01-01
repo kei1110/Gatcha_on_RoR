@@ -81,7 +81,8 @@ RSpec.describe "残業の上限の一覧", type: :request do
       other = create(:organization)
       ActsAsTenant.with_tenant(other) do
         outsider = create(:user, organization: other, name: "他社 五郎")
-        create(:attendance_record, organization: other, user: outsider, work_date: Date.new(2026, 6, 1))
+        create(:attendance_record, :done, organization: other, user: outsider, work_date: Date.new(2026, 6, 1),
+               actual_work_hours: 24, legal_overtime_hours: 120, deep_night_hours: 0) # 漏れれば名前が出る値
       end
       sign_in hr
       show(year_month: "2026-06")
@@ -98,7 +99,7 @@ RSpec.describe "残業の上限の一覧", type: :request do
     before { sign_in hr }
 
     it "指定がないか、書式が違うか、まだ始まっていなければ当期を出す" do
-      [ {}, { year_month: "2026-6" }, { year_month: "2026-08" }, { year_month: [ "2026-06" ] }, { year_month: { a: 1 } } ].each do |params|
+      [ {}, { year_month: "2026-6" }, { year_month: "2026-08" }, { year_month: "0000-01" }, { year_month: [ "2026-06" ] }, { year_month: { a: 1 } } ].each do |params|
         show(**params)
         expect(response.body).to include("2026-07-01 〜 2026-07-31", "期間の途中です", "いまのところ上限以内")
       end
@@ -108,6 +109,20 @@ RSpec.describe "残業の上限の一覧", type: :request do
       show(year_month: "2026-06")
       expect(response.body).to include("2026-06-01 〜 2026-06-30")
       expect(response.body).not_to include("期間の途中です")
+    end
+
+    it "選択肢より前の期を指定しても開け、選択肢に残る" do
+      show(year_month: "2023-05")
+      expect(response.body).to include("2023-05-01 〜 2023-05-31", %(<option selected="selected" value="2023-05">))
+    end
+
+    it "締め日が月末でない組織では、締め期間で区切る" do
+      in_org { org.setting.update!(closing_day: 20) }
+      worked(stranger, "2026-06", overtime: 7, days: 22) # 6/1〜6/30 の平日。6/20 までは 15 日
+      show(year_month: "2026-06")
+      expect(response.body).to include("2026-05-21 〜 2026-06-20", "105.00 時間")
+      show
+      expect(response.body).to include("2026-06-21 〜 2026-07-20", "49.00 時間")
     end
   end
 
@@ -138,7 +153,57 @@ RSpec.describe "残業の上限の一覧", type: :request do
     it "要確認（休憩）だけの人は、人数を出して畳む" do
       worked(stranger, "2026-06", overtime: 2.5)
       show(year_month: "2026-06")
-      expect(response.body).to include("要確認（休憩）: 1 人", "（37.50 時間 → 52.50 時間）", "確かめる必要のある人はいません")
+      expect(response.body).to include("要確認（休憩）: 1 人", "（37.50 時間 → 52.50 時間）", "上限を超えた人はいません。休憩を確かめる人が下にいます")
+      expect(response.body).not_to include("確かめる必要のある人はいません")
+    end
+
+    it "誰もいなければ、そう伝える" do
+      show(year_month: "2026-06")
+      expect(response.body).to include("上限を超えた人と、確かめる必要のある人はいません")
+    end
+
+    it "超過のある人の「要確認（休憩）」にも、何を確かめるかを書く" do
+      worked(stranger, "2026-06", overtime: 3.5) # 52.5 時間。休憩を引かなければ 67.5 時間
+      show(year_month: "2026-06")
+      expect(response.body).to include("要確認（休憩）", "所定の休憩を取っていなかった場合は超えます")
+    end
+
+    it "読む最初の期より前の退勤忘れにも、その期の締めに合わせた直し方とリンクを出す" do
+      missing_clock_out(stranger, Date.new(2026, 3, 31)) # 4/1 は水曜。4 月期の期初の週に入る
+      worked(stranger, "2026-04", overtime: 0)
+      summary = in_org { create(:monthly_attendance_summary, user: stranger, year_month: "2026-03", status: :submitted) }
+      travel_to Time.utc(2026, 10, 10)
+      show(year_month: "2026-09") # 読むのは 4 月期から
+      expect(response.body).to include("2026-03-31: 退勤が未入力。直すには、上長か人事が差し戻してから", monthly_attendance_summary_path(summary))
+    end
+
+    it "上長も、締めの詳細へのリンクを開ける" do
+      missing_clock_out(subordinate, Date.new(2026, 6, 26))
+      summary = in_org { create(:monthly_attendance_summary, user: subordinate, year_month: "2026-06", status: :submitted) }
+      sign_in manager
+      show(year_month: "2026-06")
+      expect(response.body).to include(monthly_attendance_summary_path(summary))
+      get monthly_attendance_summary_path(summary)
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "勤務中の記録がある人は、要確認（休憩）と上限以内でも分かるようにする" do
+      worked(stranger, "2026-07", overtime: 5.5, days: 7) # 38.5 時間。休憩を引かなければ 45.5 時間
+      worked(subordinate, "2026-07", overtime: 0, days: 7)
+      [ stranger, subordinate ].each { |user| missing_clock_out(user, Date.new(2026, 7, 10)) }
+      show
+      expect(response.body).to include("要確認（休憩）: 1 人", "いま勤務中の記録があります", "上限以内: 1 人（うち勤務中の記録がある人 1 人）")
+    end
+
+    it "フレックスの数え方と、途中で変わった期を説明する" do
+      worked(stranger, "2026-06", overtime: 4)
+      in_org do
+        AttendanceRecord.where(user: stranger, work_date: Date.new(2026, 6, 8)..)
+                        .update_all(work_pattern_id: create(:work_pattern, flextime: true, core_time_start: "10:00", core_time_end: "15:00").id)
+      end
+      worked(subordinate, "2026-06", overtime: 7)
+      show(year_month: "2026-06")
+      expect(response.body).to include("総枠（暦日数 ÷ 7 × 40 時間）", "期の途中で通常とフレックスが変わった")
     end
 
     it "出勤のあとで全休になった日は、専用の文を出す" do
@@ -162,7 +227,7 @@ RSpec.describe "残業の上限の一覧", type: :request do
       show(year_month: "2026-07")
       expect(response.body).to include("7/26 からの週の 8.00 時間は 2026-08 の期に付けています")
       show(year_month: "2026-08")
-      expect(response.body).to include("2026-07 の期に働いた 8.00 時間を含みます")
+      expect(response.body).to include("月 45 時間・月 100 時間（休日労働を含む）・月 60 時間（割増率）: 2026-07 の期に働いた 8.00 時間を含みます")
     end
 
     it "申請のない法定休日の労働を含むことを示す" do
@@ -173,7 +238,21 @@ RSpec.describe "残業の上限の一覧", type: :request do
       end
       worked(stranger, "2026-06", overtime: 6.2)
       show(year_month: "2026-06")
-      expect(response.body).to include("申請のない法定休日の労働（6/28）を 8.00 時間含みます")
+      # 6/28 は週 40 時間を超えないので、時間外だけの判定には入らない
+      expect(response.body).to include("月 100 時間（休日労働を含む）: 申請のない法定休日の労働（6/28）を 8.00 時間含みます。振替などで休日労働にあたらなければ")
+      expect(response.body).not_to include("月 45 時間: 申請のない")
+    end
+
+    it "時間外だけの判定では、休日労働にあたる場合に減ると書く。日付は値に入る期のものだけにする" do
+      in_org do
+        [ Date.new(2026, 5, 31), Date.new(2026, 6, 14) ].each do |date|
+          create(:company_calendar, date:, day_type: :legal_holiday)
+          create(:attendance_record, :done, user: stranger, work_date: date, clock_in: date.to_time(:utc), actual_work_hours: 8, legal_overtime_hours: 0, deep_night_hours: 0)
+        end
+      end
+      worked(stranger, "2026-06", overtime: 2.7)
+      show(year_month: "2026-06")
+      expect(response.body).to include("月 45 時間: 申請のない法定休日の労働（6/14）を 8.00 時間含みます。休日労働にあたる場合は、この時間が外れて値が小さくなります")
     end
 
     it "計算に失敗した人を、上限以内に数えず、名前を出す" do

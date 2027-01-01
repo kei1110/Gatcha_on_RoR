@@ -11,8 +11,9 @@ module Compliance
     AVERAGE_MONTHS = (2..6)
 
     # counted・without_break は limit と比べた値（months_over_45 は回数、average_80 は 1 か月あたりの平均、ほかは時間）。
-    # figures は足し合わせた期。reasons は needs_review の理由
-    Verdict = Data.define(:kind, :status, :counted, :without_break, :reasons, :figures) do
+    # figures は足し合わせた期。basis は使った時間の系統（PeriodFigures::Level）。reasons は needs_review の理由。
+    # next_week は、期末の週の時間を足した期のうち、その時間がある期
+    Verdict = Data.define(:kind, :status, :counted, :without_break, :reasons, :figures, :basis, :next_week) do
       def exceeded? = status == :exceeded
       def needs_review? = status == :needs_review
     end
@@ -47,7 +48,7 @@ module Compliance
 
     def total(kind, figures, basis, &over)
       counted = figures.sum(BigDecimal("0")) { _1.counted.public_send(basis).hours }
-      verdict(kind, figures, counted:, without_break: with_next(figures, :without_break, basis),
+      verdict(kind, figures, basis, counted:, without_break: with_next(figures, :without_break, basis),
               estimated: with_next(figures, :estimated, basis), next_week: figures.last(1), &over)
     end
 
@@ -69,25 +70,26 @@ module Compliance
     def months_over_45
       over = ->(hours) { hours > LegalLimits::MONTHLY_OVERTIME_HOURS }
       count = ->(level) { @year.count { _1.unknown || over.(_1.public_send(level).overtime.with_next) } }
-      verdict(:months_over_45, @year, counted: @year.count { over.(_1.counted.overtime.hours) }, without_break: count.(:without_break),
+      verdict(:months_over_45, @year, :overtime, counted: @year.count { over.(_1.counted.overtime.hours) }, without_break: count.(:without_break),
               estimated: count.(:estimated), next_week: @year, unknown: false) { _1 > LegalLimits::MONTHS_OVER_45_PER_YEAR }
     end
 
-    def verdict(kind, figures, counted:, estimated:, without_break:, next_week:, unknown: figures.any?(&:unknown))
+    def verdict(kind, figures, basis, counted:, estimated:, without_break:, next_week:, unknown: figures.any?(&:unknown))
       status = if yield(counted) then :exceeded
       elsif unknown || yield(estimated) then :needs_review
       elsif yield(without_break) then :break_only
       else :within
       end
-      reasons = status == :needs_review ? reasons(figures, next_week, kind == :monthly_100 || kind == :average_80 ? :combined : :overtime) : []
-      Verdict.new(kind:, status:, counted:, without_break:, reasons:, figures:)
+      next_week = next_week.select { _1.estimated.public_send(basis).next_hours.positive? }
+      reasons = status == :needs_review ? reasons(figures, next_week) : []
+      Verdict.new(kind:, status:, counted:, without_break:, reasons:, figures:, basis:, next_week:)
     end
 
     # 足したものをすべて挙げる。どれが結果を変えたかは調べない
-    def reasons(figures, next_week, basis)
+    def reasons(figures, next_week)
       [
         (:uncounted if figures.any? { _1.uncounted.any? }),
-        (:next_week if next_week.any? { _1.estimated.public_send(basis).next_hours.positive? }),
+        (:next_week if next_week.any?),
         (:mixed if figures.any?(&:mixed))
       ].compact
     end

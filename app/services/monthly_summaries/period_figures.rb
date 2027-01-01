@@ -48,6 +48,7 @@ module MonthlySummaries
       @day_types = day_types
       @on_duty_ids = on_duty_ids
       @records = records.select { period.week_window.cover?(_1.work_date) }
+      ensure_own_records
     end
 
     def call
@@ -71,6 +72,14 @@ module MonthlySummaries
     end
 
     private
+
+    # 集計に入らない記録は Calculate に渡らず、そこでの確認を通らないので、受け取ったところで確かめる
+    def ensure_own_records
+      raise ArgumentError, "社員の組織の with_tenant 内で呼ぶこと" unless @user.organization_id == ActsAsTenant.current_tenant.id
+      return if @records.all? { _1.user_id == @user.id && _1.organization_id == @user.organization_id }
+
+      raise ArgumentError, "別の社員か、別の組織の記録が含まれています"
+    end
 
     def level(&) = Level.new(**BASES.transform_values(&))
 
