@@ -68,6 +68,9 @@ class MonthlyAttendanceSummary < ApplicationRecord
       "法定休日労働 #{holiday_work_hours}・深夜 #{total_deep_night_hours} 時間"
   end
 
+  # 遅刻・早退の回数。payroll_hours_text に足すと、過去の監査の文と一致しなくなるため別にする
+  def late_early_counts_text = "遅刻 #{late_days} 回・早退 #{early_leave_days} 回"
+
   private
 
   # ID 基点 fail-closed（leave_balance.rb:27 同型・§3.6）。

@@ -669,6 +669,36 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
         expect(response.body).to include("2026-03-05")
       end
 
+      # 本文は応答を返すときに遅れて作られる。そこで初めて引くと、日数分の問い合わせか、途中で切れた CSV になる
+      it "会社カレンダーと勤務パターンを使って所定を出し、問い合わせは日数で増えない" do
+        summary = ActsAsTenant.with_tenant(org) do
+          create(:company_calendar, date: Date.new(2026, 3, 6))
+          create(:monthly_attendance_summary, user:, year_month: "2026-03")
+        end
+        add = lambda do |day|
+          ActsAsTenant.with_tenant(org) do
+            date = Date.new(2026, 3, day)
+            record = create(:attendance_record, :done, user:, work_date: date, clock_in: Time.utc(2026, 3, day, 0), work_pattern: create(:work_pattern))
+            Clockings::Recalculate.call(record:)
+          end
+        end
+        queries = lambda do
+          names = []
+          subscriber = ->(*, payload) { names << payload[:sql] if payload[:sql].match?(/FROM "(work_patterns|company_calendars)"/) }
+          ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+            get detail_csv_monthly_attendance_summary_path(summary), headers: host_headers
+            response.body
+          end
+          names.size
+        end
+        [ 5, 6 ].each(&add)
+        expect(queries.call).to eq(2)
+        rows = response.body.split("\r\n").drop(1)
+        expect(rows.map { _1.split(",", -1).last }).to eq([ "8.0", "" ])
+        [ 9, 10, 11 ].each(&add)
+        expect(queries.call).to eq(2)
+      end
+
       it "scope 外 summary は 404（IDOR）" do
         other = ActsAsTenant.with_tenant(org) { create(:monthly_attendance_summary, user: create(:user), year_month: "2026-03") }
         get detail_csv_monthly_attendance_summary_path(other), headers: host_headers
@@ -688,6 +718,8 @@ RSpec.describe "MonthlyAttendanceSummaries", type: :request do
         summary = ActsAsTenant.with_tenant(org) { create(:monthly_attendance_summary, user:, year_month: "2026-03") }
         get monthly_attendance_summary_path(summary), headers: host_headers
         expect(response.body).to include(detail_csv_monthly_attendance_summary_path(summary))
+        guidance = Nokogiri::HTML(response.body).at_css("#detail-csv-guidance").text
+        expect(guidance).to include("遅刻分・早退分だけで決めず", "「未確認」の日と半休の日", "重ねて支払わないでください", "所定が空欄の日")
       end
     end
   end

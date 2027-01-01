@@ -16,7 +16,7 @@ module MonthlySummaries
 
     def self.create(actor, row)
       summary = row.summary
-      note = [ "#{summary.year_month} の月次 CSV に入れて出力", "計算に入れた日: #{row.dates.join("、")}", summary.payroll_hours_text,
+      note = [ "#{summary.year_month} の月次 CSV に入れて出力", "計算に入れた日: #{row.dates.join("、")}", summary.payroll_hours_text, summary.late_early_counts_text,
                ("本人による実行" if actor.id == summary.user_id) ].compact.join("。")
       AttendanceHistory.create!(organization: summary.organization, user: summary.user, actor:, source: summary,
                                 event_type: :backfilled_summary_exported, event_date: summary.period.range.last, note:)

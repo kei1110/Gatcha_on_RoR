@@ -48,6 +48,7 @@
   <% end %>
 
   <p class="mt-4 text-sm"><%= link_to "日別明細 CSV をダウンロード", detail_csv_monthly_attendance_summary_path(@summary), data: { turbo: false }, class: "text-blue-600 hover:underline" %></p>
+  <%= render "detail_csv_guidance" %>
 
   <% if policy(@summary).submit? && (@summary.aggregating? || @summary.deferred?) %>
     <% if !@period.ended? %>

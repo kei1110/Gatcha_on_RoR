@@ -17,6 +17,7 @@
       <% backfilled_row_notes(row, previous_gaps: previous_gap_dates[row.summary.id], uncounted: uncounted_dates[row.summary.id]).each do |note| %>
         <p class="mt-1"><%= note %></p>
       <% end %>
+      <p class="mt-1">締めの遅刻・早退の回数: <%= row.summary.late_early_counts_text %>（後から計算に入れた日は数えていません）</p>
       <div class="overflow-x-auto">
         <table class="mt-2 w-full text-left">
           <thead><tr class="text-gray-500"><th></th><% MonthlyAttendanceSummary::PAYROLL_HOURS.each do |column| %><th><%= MonthlyAttendanceSummariesHelper::PAYROLL_HOUR_LABELS.fetch(column) %></th><% end %></tr></thead>
