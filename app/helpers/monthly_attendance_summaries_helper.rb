@@ -9,6 +9,8 @@ module MonthlyAttendanceSummariesHelper
   # 週 40h を超えた時間は、働いた日の期の総労働にも入っている。片方だけを見ると、基本の賃金の二重払いか割増の漏れになる
   PAYMENT_CHECK = "基本の賃金と割増のそれぞれについて、支払いが済んでいるかを確かめてください"
 
+  HOLIDAY_DOUBLE_COUNT = "休日労働として支払うときは、総残業と 60 時間を超える分に入っている同じ時間を、重ねて数えないでください"
+
   # 集計に入らない日（AttendanceRecord.uncounted）の理由と直し方。見る人にできない操作は案内しない。
   # summary はその日が属する期の締め（行がなければ nil）。次の期の画面にも出すので、どの期の操作かを月で示す
   def uncounted_note(record, summary)
@@ -44,13 +46,14 @@ module MonthlyAttendanceSummariesHelper
   end
 
   # 月次 CSV の確認画面で、後から計算に入れた日のある行に添える注意（MonthlySummaries::BackfilledRows::Row）
-  def backfilled_row_notes(row, previous_gaps:, uncounted:)
+  def backfilled_row_notes(row, previous_gaps:, uncounted:, unrequested_holidays: nil)
     [
       (previous_backfilled_note(row.previous_dates, row.summary) if row.previous_dates.any?),
       (blocked_row_note(row, previous_gaps) unless row.selectable?),
       ("#{row.uncounted_dates.join("、")} は、いま集計に入っていません（計算に入れたあとで、休暇や打刻の変更がありました）" if row.uncounted_dates.any?),
       ("出勤したのに集計に入っていない日があります: #{uncounted.join("、")}" if uncounted),
       ("前の期に集計に入っていない日（#{previous_gaps.join("、")}）があり、総残業が少ない可能性があります" if previous_gaps),
+      (unrequested_holidays_note(unrequested_holidays) if unrequested_holidays),
       (last_export_note(row) if row.last_export)
     ].compact
   end
@@ -59,6 +62,35 @@ module MonthlyAttendanceSummariesHelper
   def previous_backfilled_note(dates, summary)
     previous = summary.period.prev.label
     "#{dates.join("、")} は前の期（#{previous}）の日です。この期に入るのは、週 40 時間を超えた分だけです。その日の労働時間は #{previous} の締めの行に入ります（締めがなければ CSV に出ません）"
+  end
+
+  # 申請のない法定休日の出勤（MonthlySummaries::UnrequestedHolidays::Row）の、日付と時間。
+  # 示す時間のすべてが総残業に入っているとは限らない。そのまま引くと正しい残業まで削るので、入っている時間を添える
+  def unrequested_holidays_text(row)
+    days = row.previous_days.map { |date, hours| "前の期の #{date}: #{two_decimals(hours)} 時間" } +
+           row.own_days.map { |date, hours| "#{date}: #{two_decimals(hours)} 時間" }
+    "（#{days.join("、")}）。" +
+      if row.overtime_hours.positive?
+        "このうち #{two_decimals(row.overtime_hours)} 時間が、この期の総残業に入ります" \
+          "#{"（60 時間を超える分には #{two_decimals(row.overtime_hours_over_60)} 時間）" if row.overtime_hours_over_60.positive?}"
+      else
+        "この期の総残業には入りません"
+      end
+  end
+
+  # 該当する日が 2 日以上ある人に添える。上の時間がどの日の分かは分からず、一部の日だけを休日労働として払うときに、引きすぎるため。
+  # 日ごとの時間は足しても全体にならないことがあるので、全体の時間と並べる
+  def unrequested_holidays_by_day_text(row)
+    return if row.by_day.empty? || !row.overtime_hours.positive?
+
+    days = row.by_day.map { |date, *hours| "#{date} は #{overlap_text(*hours)}" }
+    "。この期の総残業と重なる時間は、すべての日が休日労働にあたるなら #{overlap_text(row.overtime_hours, row.overtime_hours_over_60)}、" \
+      "1 日だけなら、#{days.join("、")}です#{"。2 日以上（すべてを除く）があたるときの時間は、示していません。日ごとの時間を足しても、正しい時間にならないことがあります" if days.size > 2}"
+  end
+
+  def unrequested_holidays_note(row)
+    "承認済みの休日出勤申請がない、法定休日の出勤があります#{unrequested_holidays_text(row)}。この時間は「法定休日労働」に入っていません。" \
+      "休日労働にあたるかを確かめ、#{PAYMENT_CHECK}。#{HOLIDAY_DOUBLE_COUNT}#{unrequested_holidays_by_day_text(row)}"
   end
 
   # 退職した社員の締めに添える注意（MonthlySummaries::RetireeCarryovers）。月次 CSV の確認の指紋にもこの文を使う。
@@ -70,6 +102,12 @@ module MonthlyAttendanceSummariesHelper
   end
 
   private
+
+  def overlap_text(hours, over_60)
+    "#{two_decimals(hours)} 時間#{"（60 時間を超える分とは #{two_decimals(over_60)} 時間）" if over_60.positive?}"
+  end
+
+  def two_decimals(hours) = number_with_precision(hours, precision: 2)
 
   def carryover_notes(carryover, user)
     [

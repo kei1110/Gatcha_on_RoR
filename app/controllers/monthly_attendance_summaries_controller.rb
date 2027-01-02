@@ -148,6 +148,7 @@ class MonthlyAttendanceSummariesController < ApplicationController
     backfilled = MonthlySummaries::BackfilledRows.call(summaries:, previous_rows:)
     @backfilled = backfilled.values
     @plain = summaries.reject { backfilled.key?(_1.id) }
+    @unrequested_holidays = MonthlySummaries::UnrequestedHolidays.call(summaries:)
     @retirees = retiree_notes(summaries + unsubmitted.reject { |row| summaries.any? { _1.id == row.id } }, period)
     flag_rows(previous_rows)
     true
@@ -171,8 +172,10 @@ class MonthlyAttendanceSummariesController < ApplicationController
     # ほかの枠と重なっても示す（別の理由で、直し方も違う）
     @uncounted = @plain.select { @uncounted_dates.key?(_1.id) }
     @previous_gapped = @plain.select { @previous_gap_dates.key?(_1.id) }
+    @unrequested = @plain.select { @unrequested_holidays.key?(_1.id) }
     flagged = [ @deferred, @outdated, @unsettled ].map { |rows| rows.map(&:id) } +
-              [ @uncounted_dates.to_a, @previous_gap_dates.to_a, @backfilled.map(&:fingerprint), @retirees.map { |s, notes| [ s.id, notes ] } ]
+              [ @uncounted_dates.to_a, @previous_gap_dates.to_a, @backfilled.map(&:fingerprint), @retirees.map { |s, notes| [ s.id, notes ] },
+                @unrequested_holidays.transform_values(&:to_h).to_a ]
     @nothing_to_confirm = flagged.all?(&:empty?)
     @confirmation = Digest::SHA256.hexdigest(flagged.to_json)
   end

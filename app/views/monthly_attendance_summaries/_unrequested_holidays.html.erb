@@ -1,0 +1,18 @@
+<%# 承認済みの休日出勤申請がない、法定休日の出勤（MonthlySummaries::UnrequestedHolidays・SPEC §6.4）。
+    後から計算に入れた日のある行は、その枠の中で示す。下の注意は、どちらの枠の人にも当てはまるので、ここに 1 回だけ出す %>
+<div id="unrequested-holidays" class="mt-4 rounded border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-800">
+  <% if summaries.any? %>
+    <p>次の社員は、会社カレンダーの法定休日に出勤していますが、承認済みの休日出勤申請がありません。この時間は、CSV の「法定休日労働」に入っていません。休日労働にあたるかを確かめ、<%= MonthlyAttendanceSummariesHelper::PAYMENT_CHECK %>:</p>
+    <ul class="mt-1 list-disc space-y-1 pl-5">
+      <% summaries.each do |s| %>
+        <li><%= link_to "#{s.user.employee_code} #{s.user.name}", monthly_attendance_summary_path(s), class: "underline" %><%= unrequested_holidays_text(rows[s.id]) %><%= unrequested_holidays_by_day_text(rows[s.id]) %></li>
+      <% end %>
+    </ul>
+  <% else %>
+    <p>承認済みの休日出勤申請がない、法定休日の出勤について:</p>
+  <% end %>
+  <p class="mt-2"><%= MonthlyAttendanceSummariesHelper::HOLIDAY_DOUBLE_COUNT %>。締め日をまたぐ週の分は、次の期の総残業に入ることがあります。</p>
+  <p class="mt-2">その日の労働時間は、その日が属する期の総労働に入ります。その期の締めがないか未提出なら、CSV に出ません。</p>
+  <p class="mt-2">時間は、いまの記録から、所定の休憩を引いて計算した値です。差戻し中の社員など、締めた値と違うことがあります。日をまたぐ勤務は、始めた日にまとめて示します。</p>
+  <p class="mt-2">事前に別の日へ振り替えて、休日労働にあたらない日も、ここに出ます。あとから代休を取っただけの日は、振替と同じとは限りません。</p>
+</div>
