@@ -368,6 +368,13 @@ RSpec.describe Compliance::NotifyOvertimeLimits do
       expect(body("平均")).to start_with("時間外と法定休日の労働は、2026-03〜2026-04 の合計で 161.00 時間、1 か月あたり 80.50 時間です。複数月平均 80 時間以内の上限を超えています。")
     end
 
+    it "退職した人には、この後の勤務で増えるとは書かない" do
+      month("2026-06", 100, days: 10)
+      user.update!(active: false)
+      run_on(Date.new(2026, 6, 22))
+      expect(body("100 時間")).to include("期間の途中の値です。")
+    end
+
     it "平均の合計は、割り切れない平均から戻さずに出す" do
       { "2026-05" => 81, "2026-06" => 80, "2026-07" => 81 }.each { |label, hours| month(label, hours) }
       run("2026-07")

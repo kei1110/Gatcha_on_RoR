@@ -36,4 +36,4 @@ WeeklyAttendanceJob ─→ WeeklyAttendanceTenantJob（with_tenant）
 - [x] **7. 守りを 1 つずつ壊し、spec が落ちることを確かめる**
 - [x] **8. 使い捨ての DB で、通知の全文とメールを出して見る**
 - [x] **9. 文書**: SPEC・ROADMAP・RULE_CHANGE_LOG・RAILS_GOTCHAS
-- [ ] **10. `/preflight`、レビュー、直した差分の再レビュー**
+- [x] **10. `/preflight`、レビュー、直した差分の再レビュー**

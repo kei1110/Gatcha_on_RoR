@@ -30,7 +30,7 @@ module Compliance
     def body
       sentences = [
         value, limit, uncounted, (counted_elsewhere if @verdict.exceeded?), from_previous_note(@verdict), unrequested_holiday_note(@verdict),
-        *flextime_notes(@verdict.figures), ("期間の途中の値で、この後の勤務で増えることがあります" unless @period.ended?), "現在の打刻から計算した値です",
+        *flextime_notes(@verdict.figures), in_progress, "現在の打刻から計算した値です",
         "メニューの「残業の上限」で、締め期間に #{@period.label} を選ぶと内訳を確かめられます"
       ]
       sentences.compact.map { "#{_1}。" }.join
@@ -82,6 +82,12 @@ module Compliance
     def uncounted
       days = figures.flat_map(&:uncounted).uniq.size
       "ほかに、集計に入っていない日が #{days} 日あります。実際の時間はこれより長いことがあります" if days.positive?
+    end
+
+    def in_progress
+      return if @period.ended?
+
+      @user.active? ? "期間の途中の値で、この後の勤務で増えることがあります" : "期間の途中の値です"
     end
 
     # 回数は、どの期に付くかで増えることも変わらないこともあるので書かない
