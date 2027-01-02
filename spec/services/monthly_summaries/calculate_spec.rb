@@ -79,6 +79,30 @@ RSpec.describe MonthlySummaries::Calculate do
     end
   end
 
+  describe "記録を渡したとき" do
+    let!(:record) { worked(2, actual: 11, legal_ot: 3) }
+
+    it "渡された記録だけで計算する。期初の週より前の日は無視する" do
+      outside = create(:attendance_record, :done, user:, work_date: Date.new(2026, 2, 27), actual_work_hours: 10,
+                       legal_overtime_hours: 2, deep_night_hours: 0)
+      worked(3, actual: 12, legal_ot: 4)
+      expect(described_class.new(user:, period:, records: [ record, outside ]).total_overtime_hours).to eq(3)
+    end
+
+    it "別の組織の文脈では、作るときに止まる" do
+      ActsAsTenant.with_tenant(create(:organization)) do
+        expect { described_class.new(user:, period:, records: [ record ]) }.to raise_error(ArgumentError, /with_tenant/)
+      end
+    end
+
+    it "別の社員の記録か、組織の違う記録が混ざっていれば止まる" do
+      colleague = create(:user, organization: org)
+      expect { described_class.new(user: colleague, period:, records: [ record ]) }.to raise_error(ArgumentError, /別の社員/)
+      moved = record.dup.tap { _1.organization_id = create(:organization).id }
+      expect { described_class.new(user:, period:, records: [ record, moved ]) }.to raise_error(ArgumentError, /別の社員/)
+    end
+  end
+
   describe "holiday_basis" do
     before { create(:company_calendar, date: Date.new(2026, 3, 1), day_type: :legal_holiday) }
 
