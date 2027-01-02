@@ -65,7 +65,7 @@
   - [x] **4-3b 36 協定と 60h の判定**／設計: `docs/superpowers/specs/2027-01-01-phase4-3b-overtime-limits-design.md`（2 本に分割）
     - [x] **4-3b-1 判定と一覧**（PR #109）: 7 つの判定（`Compliance::OvertimeJudgement`）と対象者の読み込み（`Compliance::OvertimeLimits`）・残業の上限の一覧（`/overtime_limits`）。超えている・要確認・上限以内の 3 通りで示す。フレックスは期間の総枠で数える。結果は保存しない
     - [x] **4-3b-2 週次の通知**（PR #110）: 超えた人を、週に 1 回、上長と人事へ知らせる（`Compliance::NotifyOvertimeLimits`）。同じ超過は 1 回だけ（`ComplianceNotice`）。月次バッチは作らない。接ぎ目レビュー: 実施済み（2027-01-02・発動条件 2。1 本目が `OvertimeLimits`・`Verdict` を新設したため。結果は設計 §13）
-  - [x] **申請のない法定休日の、CSV を出す前の警告**: 月次サマリ CSV の確認画面で、該当する人・日付・時間と、そのうち総残業に入っている時間を示す（`MonthlySummaries::UnrequestedHolidays`・社労士確認 #30 の暫定の決定）。「確認済み」は記録しない。設計: `docs/superpowers/specs/2027-01-02-unrequested-holiday-csv-warning-design.md`
+  - [x] **申請のない法定休日の、CSV を出す前の警告**（PR #111）: 月次サマリ CSV の確認画面で、該当する人・日付・時間と、そのうち総残業に入っている時間を示す（`MonthlySummaries::UnrequestedHolidays`・社労士確認 #30 の暫定の決定）。「確認済み」は記録しない。設計: `docs/superpowers/specs/2027-01-02-unrequested-holiday-csv-warning-design.md`
   - [ ] **4-3c 退勤時の即時アラート**
   - [ ] **4-3d 産業医面談**: 対象判定・本人への通知・面談の記録
   - [ ] **4-3e 有給 5 日**: 判定と段階通知（4-3b の通知の記録を使う）
