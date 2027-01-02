@@ -38,11 +38,11 @@ module MonthlySummaries
     def window = @window ||= @periods.values.map { _1.week_window.first }.min..@periods.values.map { _1.week_window.last }.max
     def day_types = @day_types ||= CompanyCalendarResolver.new(organization: @organization).day_types(window.first, window.last)
 
-    # 該当する日のある人だけ、重なる時間の計算に要る期間の記録を読む
+    # 法定休日に出勤した人だけ、重なる時間の計算に要る期間の記録を読む
     def records_by_user(user_ids)
       holidays = day_types.select { |_, type| type == :legal_holiday }.keys
       scope = AttendanceRecord.counted_in_summary
-      found = scope.where(user_id: user_ids, work_date: holidays, is_holiday_work: false).distinct.pluck(:user_id)
+      found = scope.where(user_id: user_ids, work_date: holidays).distinct.pluck(:user_id)
       scope.where(user_id: found, work_date: window).includes(:work_pattern).order(:work_date).group_by(&:user_id)
     end
 

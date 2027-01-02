@@ -54,7 +54,7 @@
 - [x] **3-2 締め状態機械 + 申請制限**: `MonthlyAttendanceSummary` AASM（§13.4・submit/finalize/defer の 3 event で 5 遷移・whiny_persistence・deferral_reason 必須）＋ 横断制限（`AttendancePeriod.containing` 逆写像 ＋ `MonthlySummaries::ClosingLock` 述語 ＋ `ClosingRestricted` concern で LR/CCR/HWR の新規作成を締め月で fail-closed・`Withdrawable` guard で LR/CCR 撤回を締め月で制限・§6.7）＋ 承認時の締め再チェック（`Approve#guard!` へ `ClosingLockedError < ConflictError` を単一チョークポイント注入＝全 3 型 fail-closed by construction・ガード spec で silent-gap 動的検出・§6.6）＋ 提出フロー（`Submit`＝提出前チェック`PendingRequests`→全件再集計→submit! の 1 tx・`Finalize`/`Defer`・D7 で確定後の再集計を構造排除）＋ Policy（本人/hr_admin=提出・直属 manager/hr_admin=確定/差戻し・Scope）＋ 最小 UI ＋ 一括確定（**初の SolidQueue**＝`BulkFinalizeJob`・dev 専用 queue DB / test=:test 配線・with_tenant ラップ・冪等・per-record `finalize?` 交差で IDOR/self-finalize 防御）。**mass-assignment 締め出し・同一 org 内 IDOR は多視点レビュー(5視点)で検出し是正**（PR [#13](https://github.com/kei1110/Gatcha_on_RoR/pull/13)）
 - [x] **3-3 CSV 2 種**: 月次サマリ・日別明細（UTF-8 BOM・割増区分網羅・§6.4）。**3-3a 休暇集計の素材整備** done（AR `leave_type_id`＝複合 FK+CHECK・`ApplyApproval` set/`Withdraw` clear〔F3 撤回永久失敗を構造封鎖〕・`MonthlySummaries::LeaveAggregator`〔snapshot 優先・全種別 hours・paid 日数・period.range 直読で drift ゼロ〕・MAS 2 列。多視点 6 視点＋tenant-isolation/approval-engine レビュー clean）（PR [#16](https://github.com/kei1110/Gatcha_on_RoR/pull/16)）／**3-3b CSV 出力** done（`Csv::Row`〔BOM/CRLF/RFC4180＋型駆動整形＋formula-injection 無害化〕・`SummaryExporter`/`DailyDetailExporter`・社員識別子列・NULL 未引用空セル・AR status i18n・`policy_scope` 起点 streaming〔`.to_a` 事前確定でテナント安全・Turbo `data:turbo:false`〕・SPEC §6.4 穴埋め。whole-branch＋tenant-isolation レビュー clean）（PR [#18](https://github.com/kei1110/Gatcha_on_RoR/pull/18)）。**Phase 3（月次締め）完了**
 
-### Phase 4 — コンプライアンス・通知（進行中・4-3b 完了・次は、申請のない法定休日の CSV 前の警告）
+### Phase 4 — コンプライアンス・通知（進行中・申請のない法定休日の CSV 前の警告まで完了・次は 4-3c）
 
 > 完了条件: バッチが毎日回り、§8 の全監視が legal 基準・テナント別子ジョブで動く。`labor-law-compliance-reviewer` の重点フェーズ
 
@@ -65,7 +65,7 @@
   - [x] **4-3b 36 協定と 60h の判定**／設計: `docs/superpowers/specs/2027-01-01-phase4-3b-overtime-limits-design.md`（2 本に分割）
     - [x] **4-3b-1 判定と一覧**（PR #109）: 7 つの判定（`Compliance::OvertimeJudgement`）と対象者の読み込み（`Compliance::OvertimeLimits`）・残業の上限の一覧（`/overtime_limits`）。超えている・要確認・上限以内の 3 通りで示す。フレックスは期間の総枠で数える。結果は保存しない
     - [x] **4-3b-2 週次の通知**（PR #110）: 超えた人を、週に 1 回、上長と人事へ知らせる（`Compliance::NotifyOvertimeLimits`）。同じ超過は 1 回だけ（`ComplianceNotice`）。月次バッチは作らない。接ぎ目レビュー: 実施済み（2027-01-02・発動条件 2。1 本目が `OvertimeLimits`・`Verdict` を新設したため。結果は設計 §13）
-  - [ ] **申請のない法定休日の、CSV を出す前の警告**: 4-3b-2 のあと、4-3c の前に別 PR で行う（社労士確認 #30 の暫定の決定）
+  - [x] **申請のない法定休日の、CSV を出す前の警告**: 月次サマリ CSV の確認画面で、該当する人・日付・時間と、そのうち総残業に入っている時間を示す（`MonthlySummaries::UnrequestedHolidays`・社労士確認 #30 の暫定の決定）。「確認済み」は記録しない。設計: `docs/superpowers/specs/2027-01-02-unrequested-holiday-csv-warning-design.md`
   - [ ] **4-3c 退勤時の即時アラート**
   - [ ] **4-3d 産業医面談**: 対象判定・本人への通知・面談の記録
   - [ ] **4-3e 有給 5 日**: 判定と段階通知（4-3b の通知の記録を使う）
@@ -115,7 +115,9 @@
 - [ ] **HWR 承認↔打刻 write-skew の整合バッチ**: 承認 tx（未コミット）と ClockIn tx の競合で `is_holiday_work` が false 確定し得る（balance ロックは承認同士のみ直列化・ClockIn は balance を lock しない）。Phase 4-2 で「approved HWR × 当日 AR あり × is_holiday_work=false」を未打刻検出と同じ走査で補正（2-4 設計 §2.2③・Codex C1）。**finalize 前ゲート**
 - [ ] **代休の事前消費ハザード**: HWR 承認で代休 +1 → 実勤務前/未打刻で LeaveRequest 消費 → 未打刻なら Phase 4-2 取消（granted −1）で remaining 負になり得る。over-balance は付与超は防ぐが勤務前消費は防がない。Phase 4-2 の取消フローで「消費済代休の負残高/差戻し」を扱う＋**社労士確認**（実労働なき代償休暇付与・先取り消費の可否）。**finalize 前ゲート**（2-4 Codex C4・§6.11 L851）
 - [ ] **Phase 3-1 の 35% 母数**: `holiday_work_hours`（35%）の母数は `is_holiday_work` 単独でなく **`is_holiday_work AND day_type==legal_holiday`** で確定（所定休日労働は対象外・§8.1）。legal_holiday 登録漏れの未登録日曜が resolver フォールバックで `:sunday` 降格し漏れる点は §4.7「要確認」と整合（2-4 R4/Codex C5・既存「legal_holiday カバレッジ失効」と同根）
-- [ ] **申請のない法定休日労働が、保存値と CSV の 35% 対象時間に入らない**（4-3a 設計 D8）: 今は時間外の側で数える。4-3a では判定の合算だけを直した。暫定（社労士の確認なし・2027-01-01 決定・社労士確認 #30）で、保存値と CSV は変えず、CSV を出す前に該当日を警告する。**警告は未実装**で、4-3b-2 のあと、4-3c の前に別 PR で入れる。事前の振替で休日労働にあたらない日を、確認済みにできるようにするかなどを決めてから実装する
+- [ ] **申請のない法定休日労働が、保存値と CSV の 35% 対象時間に入らない**（4-3a 設計 D8）: 今は時間外の側で数える。4-3a では判定の合算だけを直した。暫定（社労士の確認なし・2027-01-01 決定・社労士確認 #30）で、保存値と CSV は変えず、CSV を出す前に該当日を警告する（実装済み・SPEC §6.4）。保存値と CSV に入れるかは、社労士確認 #30 の (c) が決まってから判断する
+- [ ] **締めたあとで会社カレンダーの法定休日を変えると、古い「法定休日労働」が残る**（再現済み・2027-01-02）: カレンダーを変えただけでは締めた値と照合されない。照合は確定のときや前の期を提出したときなどに限られ、総残業だけを比べる。このため CSV を出す時点では気づけないことがあり、総残業が変わらなければ確定もできる（警告の設計 §6 の 24〜26）
+- [ ] **前の期の締めの行がないまま休日出勤が承認されると、次の期の総残業に同じ時間が残る**（再現済み・2027-01-02）: 期をまたぐ週で起きる。次の期が提出済みなら確定のときに止まるが、確定の前に CSV を出した場合と、確定済みの場合は気づけない（警告の設計 §6 の 29）
 - [ ] **代休 LeaveBalance の繰越除外**: `balance_tracked?` 拡張で代休も used_days/over-balance 対象になるが、年度繰越ジョブ（Phase 4-4・§4.10）のフィルタを `paid_annual?` に限定し代休を含めない（代休に carry_over は不適切・2-4 R8）
 - [ ] **holiday-work の AttendanceHistory イベント / 遡及付与の証跡**: 事後申請で打刻済 AR に遡及で is_holiday_work=true を立てる経路は AttendanceHistory に残らず、証跡は HWR.approval_status + ApprovalAssignment に依存。労基法 109 条の証跡要件を満たすか社労士確認・§4.14 taxonomy 末尾に `holiday_work_approved` 追加を Phase 3/4 で再判断（2-4 D5・LABOR_LAW_REVIEW_NOTES #17 追記案）
 - [ ] **承認インボックスの ConflictError flash を型別に**: `ApprovalAssignmentsController` の `rescue Approvals::ConflictError` は CCR 由来の「変更前時刻が現在の記録と一致しません」固定文言。HWR の D4 平日化 ConflictError でこの打刻時刻向け文言が出て意味がずれる（rollback は正・fail-closed・cosmetic）。汎用文言化（「申請の前提条件が変わりました」）or approvable_type 別分岐へ。2-4 設計が flash 流用を明示受容ゆえ後送り（2-4 最終レビュー M1・未テスト path ゆえ request spec も同時に）。**3-2 で締め由来 `ClosingLockedError < ConflictError` の専用文言分岐は追加済**（残るは CCR↔HWR の文言区別）

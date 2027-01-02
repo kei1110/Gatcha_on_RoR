@@ -43,6 +43,12 @@ RSpec.describe MonthlySummaries::UnrequestedHolidays do
       expect(found).to be_nil
     end
 
+    it "承認済みの日と申請のない日があれば、申請のない日だけを示し、その分の時間だけを返す" do
+      work("2026-07-12", hours: 9)
+      work("2026-07-26", hours: 10, is_holiday_work: true)
+      expect(found).to eq([ { "7/12" => 9.0 }, {}, 1.0, 0.0 ])
+    end
+
     it "フレックスでは、1 日 8 時間を超えた分だけが総残業に入る（#12・#13）" do
       weekdays(13..17, work_pattern: flex)
       record = work("2026-07-12", work_pattern: flex)
