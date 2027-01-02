@@ -94,7 +94,7 @@ RSpec.describe "申請のない法定休日の出勤がある月次 CSV", type: 
     expect(rows.size).to eq(2)
   end
 
-  it "差戻し中の人は、差戻し中の枠と両方に出る（#6）。未提出の人は出ない" do
+  it "差戻し中の人は、差戻し中の枠と両方に出る。未提出の人は出ない" do
     work("2026-07-12")
     summary = submit("07")
     in_org { MonthlySummaries::Defer.call(summary:, reason: "確認") }
@@ -118,6 +118,17 @@ RSpec.describe "申請のない法定休日の出勤がある月次 CSV", type: 
     expect(text).to include("2026-07-12: 7.00 時間")
     download
     expect(csv?).to be(true)
+  end
+
+  it "該当する日の時間が同じでも、総残業に入る時間が変われば、もう一度確かめる" do
+    week("2026-07-12")
+    submit("07")
+    csv
+    href = page.css("a").find { _1.text.include?("CSV をダウンロード") }["href"]
+    in_org { AttendanceRecord.find_by!(work_date: "2026-07-14").update_columns(actual_work_hours: 4) }
+    get href, headers: headers
+    expect(csv?).to be(false)
+    expect(text).to include("（2026-07-12: 8.00 時間）。このうち 4.00 時間が")
   end
 
   it "上長には直属の部下と自分だけ、一般社員には自分だけを示す" do

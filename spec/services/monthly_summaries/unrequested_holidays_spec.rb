@@ -92,6 +92,12 @@ RSpec.describe MonthlySummaries::UnrequestedHolidays do
       expect(found.first).to eq("7/19" => 8.0)
     end
 
+    it "平日に変えた日は示さない（#21・#35）" do
+      work("2026-07-12")
+      CompanyCalendar.find_by!(date: "2026-07-12").update!(day_type: :weekday)
+      expect(found).to be_nil
+    end
+
     it "60 時間を超える分にも入っていれば、その時間も返す（#31）" do
       weekdays(13..17, hours: 19)
       work("2026-07-12", hours: 10)
@@ -106,14 +112,31 @@ RSpec.describe MonthlySummaries::UnrequestedHolidays do
       expect(found("2026-08")).to eq([ {}, { "7/26" => 8.0 }, 8.0, 0.0 ])
     end
 
-    it "一部だけが翌期の総残業に入るなら、その時間を返す（#7b）" do
+    it "一部だけが翌期の総残業に入るなら、その時間を返す（#7b）。7 月の締めの行がなくても示す（#28）" do
       weekdays(26..30)
       work("2026-07-31", hours: 4)
       expect(found("2026-08")).to eq([ {}, { "7/26" => 8.0 }, 4.0, 0.0 ])
     end
 
+    it "1 日 8 時間を超えた分は前の期に付くので、翌期の時間には入れない" do
+      weekdays(27..31)
+      work("2026-07-26", hours: 10)
+      expect(found).to eq([ { "7/26" => 10.0 }, {}, 2.0, 0.0 ])
+      expect(found("2026-08")).to eq([ {}, { "7/26" => 10.0 }, 8.0, 0.0 ])
+    end
+
+    it "離れた期の締めを一度に渡しても、期ごとの結果は変わらない" do
+      last_week_of_july
+      rows = %w[2026-07 2026-08 2026-10].map { close(_1) }
+      result = described_class.call(summaries: rows)
+      expect(result.keys).to eq(rows.first(2).map(&:id))
+      rows.first(2).each { |row| expect(described_class.call(summaries: [ row ])).to eq(result.slice(row.id)) }
+      expect(result.values.map(&:overtime_hours)).to eq([ 0, 8 ])
+    end
+
     it "週 40 時間を超えなければ、翌期では示さない（#8）" do
       weekdays(26..30)
+      weekdays(3..8, month: 8) # ほかの週の超過では示さない
       expect(found.first).to eq("7/26" => 8.0)
       expect(found("2026-08")).to be_nil
     end
@@ -126,6 +149,15 @@ RSpec.describe MonthlySummaries::UnrequestedHolidays do
       record.destroy!
       work("2026-07-26", hours: -0.5)
       expect(found("2026-08")).to be_nil
+    end
+
+    it "前の期に 2 日あれば、翌期の総残業に入る日だけを示す" do
+      legal_holiday("2026-07-27")
+      work("2026-07-26")
+      work("2026-07-27", hours: -0.5)
+      weekdays(28..31, hours: 9)
+      work("2026-08-01")
+      expect(found("2026-08").second).to eq("7/26" => 8.0)
     end
 
     it "前の期と当期の両方にあれば、合わせた時間を返す（#32）" do
@@ -184,6 +216,12 @@ RSpec.describe MonthlySummaries::UnrequestedHolidays do
       other = ActsAsTenant.without_tenant { create(:organization) }
       ActsAsTenant.with_tenant(other) { expect { described_class.call(summaries: [ summary ]) }.to raise_error(ArgumentError) }
       ActsAsTenant.without_tenant { expect { described_class.call(summaries: [ summary ]) }.to raise_error(ActsAsTenant::Errors::NoTenantSet) }
+    end
+
+    it "ほかの組織の締めが混ざっていれば止まる" do
+      other = ActsAsTenant.without_tenant { create(:organization) }
+      foreign = ActsAsTenant.with_tenant(other) { create(:monthly_attendance_summary, user: create(:user), year_month: "2026-07") }
+      expect { described_class.call(summaries: [ summary, foreign ]) }.to raise_error(ArgumentError)
     end
 
     it "ほかの組織の会社カレンダーは使わない" do

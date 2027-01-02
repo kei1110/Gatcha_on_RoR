@@ -21,7 +21,8 @@ module MonthlySummaries
       @organization = ActsAsTenant.current_tenant || raise(ActsAsTenant::Errors::NoTenantSet, "with_tenant 内で呼ぶこと")
       raise ArgumentError, "締めの組織の with_tenant 内で呼ぶこと" unless @summaries.all? { _1.organization_id == @organization.id }
 
-      # 管理監督者には、休日の割増の規定が適用されない（労基法 41 条 2 号）。登録された区分に従う
+      # 管理監督者には、労働時間・休憩・休日に関する規定が適用されない（労基法 41 条 2 号）。
+      # 当てはまるかは会社が判断し、ここでは登録された区分に従う
       targets = @summaries.reject { _1.user.exempt_from_overtime? }
       return {} if targets.empty?
 
@@ -49,11 +50,13 @@ module MonthlySummaries
     def row(user, period, records)
       records = records.select { period.week_window.cover?(_1.work_date) }
       own, previous = records.select { unrequested?(_1) }.partition { period.range.cover?(_1.work_date) }
-      previous = [] unless first_week_over_forty?(period, records)
-      previous = previous.select { _1.actual_work_hours.positive? && WeeklyOvertimeCalculator.countable?(weekly_day(_1)) }
       return if own.empty? && previous.empty?
 
       all = calculate(user, period, records)
+      # 前の期の日は、この期に付く週 40h 超に入っているとき（除くと総残業が減るとき）だけ示す
+      previous = previous.select { calculate(user, period, records - [ _1 ])[:total_overtime_hours] < all[:total_overtime_hours] }
+      return if own.empty? && previous.empty?
+
       rest = calculate(user, period, records - own - previous)
       Row.new(own_days: days(own), previous_days: days(previous),
               overtime_hours: all[:total_overtime_hours] - rest[:total_overtime_hours],
@@ -62,13 +65,6 @@ module MonthlySummaries
 
     def unrequested?(record) = Calculate.holiday_work?(record, day_types, holiday_basis: :calendar) && !record.is_holiday_work
 
-    # 期初の週の週 40h 超は、前の期に働いた分も含めてこの期に付く
-    def first_week_over_forty?(period, records)
-      week = period.week_window.first..(period.week_window.first + 6)
-      WeeklyOvertimeCalculator.call(period_range: week, days: records.select { week.cover?(_1.work_date) }.map { weekly_day(_1) }).positive?
-    end
-
-    def weekly_day(record) = Calculate.weekly_day(record, day_types)
     def calculate(user, period, records) = Calculate.new(user:, period:, day_types:, records:).attributes
     def days(records) = records.map { [ _1.work_date, _1.actual_work_hours ] }
   end
