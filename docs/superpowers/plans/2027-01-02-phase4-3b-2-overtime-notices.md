@@ -27,13 +27,13 @@ WeeklyAttendanceJob ─→ WeeklyAttendanceTenantJob（with_tenant）
 
 ## Task
 
-- [ ] **1. `OvertimeJudgement`**: 確定値＋期末の週の値と、それで超えるか（S1）。平均の窓の選び方（S2）
-- [ ] **2. `Notifier`**: 保存したあとの失敗を受け止める（S3）
-- [ ] **3. `compliance_notices`**: migration・モデル・`source_type`
-- [ ] **4. 文**: 注記の文の移動と、`OvertimeNoticeText`（S8〜S10）
-- [ ] **5. `NotifyOvertimeLimits`**: 送る条件・相手・記録・失敗（S4〜S7・S11）。設計 §6 の通知の列と記録の表を spec にする
-- [ ] **6. ジョブと `recurring.yml`**
-- [ ] **7. 守りを 1 つずつ壊し、spec が落ちることを確かめる**
-- [ ] **8. 使い捨ての DB で、通知の全文とメールを出して見る**
-- [ ] **9. 文書**: SPEC・ROADMAP・RULE_CHANGE_LOG・RAILS_GOTCHAS
+- [x] **1. `OvertimeJudgement`**: 確定値＋期末の週の値と、それで超えるか（S1）。平均の窓の選び方（S2）
+- [x] **2. `Notifier`**: 保存したあとの失敗を受け止める（S3）
+- [x] **3. `compliance_notices`**: migration・モデル・`source_type`
+- [x] **4. 文**: 注記の文の移動と、`OvertimeNoticeText`（S8〜S10）
+- [x] **5. `NotifyOvertimeLimits`**: 送る条件・相手・記録・失敗（S4〜S7・S11）。設計 §6 の通知の列と記録の表を spec にする
+- [x] **6. ジョブと `recurring.yml`**
+- [x] **7. 守りを 1 つずつ壊し、spec が落ちることを確かめる**
+- [x] **8. 使い捨ての DB で、通知の全文とメールを出して見る**
+- [x] **9. 文書**: SPEC・ROADMAP・RULE_CHANGE_LOG・RAILS_GOTCHAS
 - [ ] **10. `/preflight`、レビュー、直した差分の再レビュー**

@@ -25,10 +25,10 @@ module Compliance
     private
 
     def check(period, annual:)
-      rows = OvertimeLimits.call(users:, year_month: period.label).reject(&:failed?) # 計算に失敗した人の記録には触れない
+      rows = OvertimeLimits.call(users:, year_month: period.label)
       notices = ComplianceNotice.where(period_key: [ period.label, period.fiscal_year.to_s ]).index_by { [ _1.user_id, _1.kind, _1.period_key ] }
       rows.each do |row|
-        row.verdicts.each do |verdict|
+        row.verdicts.each do |verdict| # 計算に失敗した人は判定がないので、記録に触れない
           next unless ComplianceNotice.kinds.key?(verdict.kind) && (annual || ANNUAL_KINDS.exclude?(verdict.kind))
 
           period_key = ANNUAL_KINDS.include?(verdict.kind) ? period.fiscal_year.to_s : period.label
