@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Compliance
-  # 時間外の上限の判定を、社員の一覧に対して行う（4-3b 設計 §4）。画面と、後に作る週次の通知の共通の入口。書き込まない。
+  # 時間外の上限の判定を、社員の一覧に対して行う（4-3b 設計 §4）。画面と週次の通知（NotifyOvertimeLimits）の共通の入口。書き込まない。
   # 結果は保存せず、毎回、現在の打刻から計算する。current_tenant の中で呼び、users にほかの組織の社員を混ぜないこと
   class OvertimeLimits
     BATCH_SIZE = 50
@@ -74,6 +74,7 @@ module Compliance
               on_duty: records.any? { on_duty_ids.include?(_1.id) && @period.range.cover?(_1.work_date) })
     rescue StandardError => e
       # 1 人の失敗で、ほかの人の結果まで見られなくしない
+      Rails.logger.error("[OvertimeLimits] 計算に失敗 user=#{user.id} year_month=#{@period.label}: #{e.class}: #{e.message}")
       Rails.error.report(e, handled: true, context: { user_id: user.id, year_month: @period.label })
       Row.new(user:, figures: [], verdicts: [], on_duty: false)
     end

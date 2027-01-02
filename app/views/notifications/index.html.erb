@@ -14,7 +14,7 @@
           </span>
           <% unless notification.read_at? %>
             <%= button_to "既読にする", notification_path(notification), method: :patch,
-                  class: "rounded bg-gray-800 px-2 py-1 text-xs text-white" %>
+                  class: "ml-3 whitespace-nowrap rounded bg-gray-800 px-2 py-1 text-xs text-white" %>
           <% end %>
         </li>
       <% end %>

@@ -16,7 +16,8 @@ class Notification < ApplicationRecord
                        proxy_clocked: 5, interval_shortage: 6, absence_confirmed: 7,
                        absence_canceled: 8, summary_outdated: 9,
                        pattern_backfilled: 10,
-                       late_early_waived: 11, late_early_reopened: 12 }, validate: true
+                       late_early_waived: 11, late_early_reopened: 12,
+                       overtime_limit: 13 }, validate: true
 
   validates :title, :body, presence: true
   validate :target_user_must_belong_to_same_organization

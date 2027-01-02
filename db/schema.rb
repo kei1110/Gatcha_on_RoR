@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2027_01_01_081500) do
+ActiveRecord::Schema[8.1].define(version: 2027_01_02_021427) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "btree_gist"
   enable_extension "pg_catalog.plpgsql"
@@ -153,6 +153,18 @@ ActiveRecord::Schema[8.1].define(version: 2027_01_01_081500) do
     t.index ["organization_id", "date"], name: "index_company_calendars_on_organization_id_and_date", unique: true
     t.index ["organization_id", "id"], name: "index_company_calendars_on_organization_id_and_id", unique: true
     t.index ["organization_id"], name: "index_company_calendars_on_organization_id"
+  end
+
+  create_table "compliance_notices", force: :cascade do |t|
+    t.bigint "organization_id", null: false
+    t.bigint "user_id", null: false
+    t.integer "kind", null: false
+    t.string "period_key", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["organization_id", "id"], name: "index_compliance_notices_on_organization_id_and_id", unique: true
+    t.index ["organization_id", "user_id", "kind", "period_key"], name: "idx_compliance_notices_unique", unique: true
+    t.index ["organization_id"], name: "index_compliance_notices_on_organization_id"
   end
 
   create_table "holiday_work_requests", force: :cascade do |t|
@@ -421,6 +433,8 @@ ActiveRecord::Schema[8.1].define(version: 2027_01_01_081500) do
   add_foreign_key "clock_change_requests", "organizations"
   add_foreign_key "clock_change_requests", "users", column: ["organization_id", "requester_id"], primary_key: ["organization_id", "id"]
   add_foreign_key "company_calendars", "organizations"
+  add_foreign_key "compliance_notices", "organizations"
+  add_foreign_key "compliance_notices", "users", column: ["organization_id", "user_id"], primary_key: ["organization_id", "id"]
   add_foreign_key "holiday_work_requests", "leave_types", column: ["organization_id", "compensation_leave_type_id"], primary_key: ["organization_id", "id"]
   add_foreign_key "holiday_work_requests", "organizations"
   add_foreign_key "holiday_work_requests", "users", column: ["organization_id", "requester_id"], primary_key: ["organization_id", "id"]

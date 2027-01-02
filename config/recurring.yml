@@ -20,3 +20,7 @@ production:
     class: DailyAttendanceJob
     # 時刻帯は必ず明記する（省くと config.time_zone = UTC の 2 時、つまり日本時間 11 時に動く）
     schedule: "at 2am every day Asia/Tokyo"
+  weekly_attendance:
+    class: WeeklyAttendanceJob
+    # 日次（2 時）のあと。通知が出るのは日本時間の月曜
+    schedule: "at 3am on monday Asia/Tokyo"

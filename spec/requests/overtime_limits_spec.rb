@@ -33,6 +33,15 @@ RSpec.describe "残業の上限の一覧", type: :request do
 
   def show(**params) = get(overtime_limits_path, params:)
 
+  it "超えた判定しかない人にも、集計に入っていない日の日付を示す（通知は件数だけを書く）" do
+    worked(subordinate, "2026-06", overtime: 7)
+    in_org { create(:attendance_record, :done, user: subordinate, work_date: Date.new(2026, 6, 26), work_pattern: nil, actual_work_hours: nil) }
+    sign_in hr
+    show(year_month: "2026-06")
+    expect(response.body).not_to include("bg-yellow-100")
+    expect(response.body).to include("2026-06-26: ")
+  end
+
   describe "見られる人" do
     before { [ subordinate, stranger ].each { worked(_1, "2026-06", overtime: 7) } }
 

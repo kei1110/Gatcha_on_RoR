@@ -52,6 +52,23 @@ RSpec.describe Compliance::OvertimeJudgement do
     end
   end
 
+  describe "確定値に期末の週の時間を足した値" do
+    it "足して 100 時間に届くときだけ、超えるとする" do
+      verdicts = [ 91.99, 92 ].map { judge(figure(_1, next_hours: 8))[:monthly_100] }
+      expect(verdicts.map(&:with_next_week)).to eq([ 99.99.to_d, 100 ])
+      expect(verdicts.map(&:exceeded_with_next_week)).to eq([ false, true ])
+    end
+
+    it "集計に入っていない日の見込みは足さない" do
+      verdict = judge(figure(50, next_hours: 8, estimated: 95, unknown: true, uncounted: [ :record ]))[:monthly_100]
+      expect(verdict).to have_attributes(status: :needs_review, with_next_week: 58, exceeded_with_next_week: false)
+    end
+
+    it "途中の期の分は足さない（翌期の値に入っている）" do
+      expect(judge(figure(80, next_hours: 8), figure(80))[:average_80]).to have_attributes(exceeded_with_next_week: false)
+    end
+  end
+
   describe "複数月平均" do
     # 判定する期から n 期前までの合計だけが 80 × n を超えるように、いちばん古い期に差を置く
     (2..6).each do |months|
@@ -70,6 +87,12 @@ RSpec.describe Compliance::OvertimeJudgement do
 
     it "年度で区切らない" do
       expect(statuses(figure(85), figure(76), months_in_year: 1)).to include(average_80: :exceeded, annual_360: :within)
+    end
+
+    it "同じ結果の窓の中では、期末の週の時間を含めると超える窓を示す（退勤忘れのある長い窓に隠さない）" do
+      verdict = judge(figure("79.2".to_d, unknown: true), *Array.new(3) { figure("79.2".to_d) }, figure("78.6".to_d), figure("78.6".to_d, next_hours: 3))[:average_80]
+      expect(verdict).to have_attributes(status: :needs_review, with_next_week: "80.1".to_d, exceeded_with_next_week: true)
+      expect(verdict.figures.size).to eq(2)
     end
 
     it "示すのは、最も重い結果の窓" do
