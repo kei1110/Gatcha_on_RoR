@@ -29,6 +29,8 @@ RSpec.describe Compliance::NotifyOvertimeLimits do
   def body(title) = Notification.where("title LIKE ?", "%#{title}%").first!.body
 
   describe "送る条件（§5.1）" do
+    before { expect(Rails.error).not_to receive(:report) } # 途中で失敗しても 0 件になる
+
     {
       "1: 残業なし" => [ -> { month("2026-06", 0, days: 20) }, [] ],
       "3: 残業 45.00" => [ -> { month("2026-06", 45) }, [] ],
@@ -110,7 +112,7 @@ RSpec.describe Compliance::NotifyOvertimeLimits do
       month("2026-06", 100, days: 10)
       run_on(Date.new(2026, 6, 22))
       expect(kinds).to eq([ [ :monthly_45, "2026-06" ], [ :monthly_100, "2026-06" ] ])
-      expect(body("45 時間")).to include("期間の途中の値です。")
+      expect(body("45 時間")).to include("期間の途中の値で、この後の勤務で増えることがあります。")
     end
   end
 
@@ -149,7 +151,13 @@ RSpec.describe Compliance::NotifyOvertimeLimits do
       expect(sent { run("2026-06") }.map(&:last)).to eq([ manager, hr, manager ])
     end
 
-    it "管理監督者は知らせない。区分が変わっても、前の記録は消さない" do
+    it "管理監督者は知らせない" do
+      user.update!(exempt_from_overtime: true)
+      expect(sent { run("2026-06") }).to eq([])
+      expect(ComplianceNotice.count).to eq(0)
+    end
+
+    it "あとで管理監督者になっても、前の記録は消さない" do
       run("2026-06")
       user.update!(exempt_from_overtime: true)
       expect { expect(sent { run("2026-06") }).to eq([]) }.not_to change(ComplianceNotice, :count)
@@ -249,10 +257,14 @@ RSpec.describe Compliance::NotifyOvertimeLimits do
       expect(ComplianceNotice.pluck(:user_id).uniq).to eq([ other.id ])
     end
 
-    it "計算に失敗した人の記録は消さず、ほかの人は続ける" do
+    it "計算に失敗した人の記録は消さず、ほかの人には知らせる" do
       run("2026-06")
-      allow(Compliance::OvertimeJudgement).to receive(:call).and_raise("壊れた記録")
-      expect { expect(sent { run("2026-06") }).to eq([]) }.not_to change(ComplianceNotice, :count)
+      ComplianceNotice.where(user: other).destroy_all
+      allow(MonthlySummaries::PeriodFigures).to receive(:call).and_wrap_original do |original, **args|
+        args[:user] == user ? raise("壊れた記録") : original.call(**args)
+      end
+      expect(sent { run("2026-06") }.map(&:first)).to all(include("鈴木 一郎"))
+      expect(ComplianceNotice.group(:user_id).count).to eq(user.id => 2, other.id => 2)
     end
 
     it "当期だけ計算に失敗したら、年の判定を直後の期で代用しない" do
@@ -267,12 +279,13 @@ RSpec.describe Compliance::NotifyOvertimeLimits do
       expect(kinds).to include([ :annual_360, "2026" ])
     end
 
-    it "片方の期を読めなくても、もう片方の期は知らせ、最後に失敗として返す" do
+    # 先に見るのは直後の期なので、そちらの失敗で確かめる
+    it "直後の期を読めなくても、当期は知らせ、最後に失敗として返す" do
       allow(Compliance::OvertimeLimits).to receive(:call).and_wrap_original do |original, **args|
-        args[:year_month] == "2026-07" ? raise("当期") : original.call(**args)
+        args[:year_month] == "2026-05" ? raise("直後の期") : original.call(**args)
       end
-      expect { run("2026-06") }.to raise_error("当期")
-      expect(ComplianceNotice.count).to eq(4)
+      expect { run_on(Date.new(2026, 6, 29)) }.to raise_error("直後の期")
+      expect(ComplianceNotice.pluck(:period_key).tally).to eq("2026-06" => 4)
     end
   end
 
@@ -287,6 +300,8 @@ RSpec.describe Compliance::NotifyOvertimeLimits do
                                                    .map { _1.merge("organization_id" => other_org.id, "user_id" => person.id) })
         end
       end
+      # ほかの組織の人を選んでも、Notification の検証で落ちて 0 件に見える
+      expect(Rails.error).not_to receive(:report)
       run("2026-06")
       ActsAsTenant.without_tenant do
         expect(ComplianceNotice.pluck(:organization_id).uniq).to eq([ org.id ])
@@ -351,6 +366,22 @@ RSpec.describe Compliance::NotifyOvertimeLimits do
       run("2026-04")
       expect(Notification.pluck(:title)).to include("山田 太郎 さんの 2026-03〜2026-04 の時間外・休日労働が、平均 80 時間を超えました")
       expect(body("平均")).to start_with("時間外と法定休日の労働は、2026-03〜2026-04 の合計で 161.00 時間、1 か月あたり 80.50 時間です。複数月平均 80 時間以内の上限を超えています。")
+    end
+
+    it "平均の合計は、割り切れない平均から戻さずに出す" do
+      { "2026-05" => 81, "2026-06" => 80, "2026-07" => 81 }.each { |label, hours| month(label, hours) }
+      run("2026-07")
+      expect(body("2026-05〜2026-07")).to start_with("時間外と法定休日の労働は、2026-05〜2026-07 の合計で 242.00 時間、1 か月あたり 80.67 時間です。")
+    end
+
+    it "回数の通知には、期初の週の時間を書かない" do
+      org.update!(fiscal_year_end_month: 7)
+      last_week_of_july
+      months("2026-08", 7, 46)
+      verdict = Compliance::OvertimeLimits.call(users: [ user ], year_month: "2027-02").first.verdicts.find { _1.kind == :months_over_45 }
+      expect(verdict.figures.first.from_previous.overtime).to eq(8)
+      run("2027-02")
+      expect(body("7 回")).not_to include("2026-07")
     end
 
     it "集計に入っていない日・期初の週・申請のない法定休日・フレックスを、送る判定に添える" do

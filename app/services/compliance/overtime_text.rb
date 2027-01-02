@@ -27,7 +27,10 @@ module Compliance
     # 期末の週（締め日を含む週）の初めの日
     def last_week_start(figure) = figure.period.range.last.beginning_of_week(:sunday).strftime("%-m/%-d")
 
+    # 回数の判定には書かない（この時間で回数が変わったとは限らない）
     def from_previous_note(verdict)
+      return if verdict.kind == :months_over_45
+
       hours = verdict.figures.first.from_previous.public_send(verdict.basis)
       return unless hours.positive?
 
@@ -35,7 +38,7 @@ module Compliance
       "#{previous} の期に働いた #{limit_hours(hours)}を含みます。#{previous} の判定でも同じ時間を足していることがあり、どちらか一方の期の時間です"
     end
 
-    # 時間外だけの判定と合算の判定では、休日労働にあたるときの動きが逆になる（社労士確認 #30）
+    # 時間外だけの判定と合算の判定では、休日労働にあたるときの動きが逆になる（暫定・社労士確認事項 #30）
     def unrequested_holiday_note(verdict)
       figures = verdict.figures.select { _1.unrequested_holiday.public_send(verdict.basis).positive? }
       return if figures.empty?

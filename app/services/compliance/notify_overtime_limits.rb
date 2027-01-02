@@ -41,7 +41,7 @@ module Compliance
       e
     end
 
-    # 在籍しているかは見ない。退職した人にも、退職した週の時間が翌期に付く（社労士確認 #33）
+    # 在籍しているかは見ない。退職した週の時間を翌期に付けているため（暫定・社労士確認事項 #33）
     def users = @users ||= User.includes(:manager).order(:id).to_a
     def hr_admins = @hr_admins ||= users.select { _1.active? && _1.hr_admin? }
 

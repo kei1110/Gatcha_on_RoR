@@ -30,7 +30,7 @@ module Compliance
     def body
       sentences = [
         value, limit, uncounted, (counted_elsewhere if @verdict.exceeded?), from_previous_note(@verdict), unrequested_holiday_note(@verdict),
-        *flextime_notes(@verdict.figures), ("期間の途中の値です" unless @period.ended?), "現在の打刻から計算した値です",
+        *flextime_notes(@verdict.figures), ("期間の途中の値で、この後の勤務で増えることがあります" unless @period.ended?), "現在の打刻から計算した値です",
         "メニューの「残業の上限」で、締め期間に #{@period.label} を選ぶと内訳を確かめられます"
       ]
       sentences.compact.map { "#{_1}。" }.join
@@ -62,9 +62,11 @@ module Compliance
     end
 
     def average_80
-      total = ->(average) { "合計#{"で" if average == @verdict.counted} #{limit_hours(average * figures.size)}、1 か月あたり #{limit_hours(average)}です" }
-      counted = "時間外と法定休日の労働は、#{range} の#{total.(@verdict.counted)}"
-      @verdict.exceeded? ? counted : "#{counted}。#{with_next_week}、#{total.(@verdict.with_next_week)}"
+      total = figures.sum { _1.counted.combined.hours } # 平均に月数を掛けて戻すと、割り切れないとき 0.01 時間増えて見える
+      counted = "時間外と法定休日の労働は、#{range} の合計で #{limit_hours(total)}、1 か月あたり #{limit_hours(@verdict.counted)}です"
+      return counted if @verdict.exceeded?
+
+      "#{counted}。#{with_next_week}、合計 #{limit_hours(total + next_hours)}、1 か月あたり #{limit_hours(@verdict.with_next_week)}です"
     end
 
     def combined_hours(hours) = limit_hours(hours, atleast: true)

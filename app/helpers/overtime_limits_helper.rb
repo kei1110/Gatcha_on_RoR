@@ -29,7 +29,7 @@ module OvertimeLimitsHelper
     exceeded, others = row.verdicts.partition(&:exceeded?)
     review = others.select(&:needs_review?)
     [
-      *review.flat_map(&:figures).uniq.flat_map(&:uncounted).uniq.sort_by(&:work_date).map { uncounted_limit_note(row, _1, summaries) },
+      *(exceeded + review).flat_map(&:figures).uniq.flat_map(&:uncounted).uniq.sort_by(&:work_date).map { uncounted_limit_note(row, _1, summaries) },
       *review.flat_map { |verdict| verdict.next_week.map { next_week_note(_1, verdict.basis) } },
       *by_kinds(exceeded) { from_previous_note(_1) },
       *by_kinds(exceeded) { unrequested_holiday_note(_1) },

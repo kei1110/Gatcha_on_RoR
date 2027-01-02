@@ -178,6 +178,13 @@ Rails / Devise / Turbo / テスト基盤の落とし穴台帳。**実装・レ�
 - **HOW**: `follow_redirect!` とボディ検証まで `travel_to` ブロック内に収める（1-1 Task 5 で実踏・計画コードの配置ミスを実装者が検出）
 - verified: devise 5.0.4 / 2026-06-12
 
+### 失敗を受け止めて続ける service では、「0 件」の例が例外でも緑になる（verified 2027-01-02）
+
+- **WHAT**: 「知らせない」ことを通知の 0 件で確かめる例は、計算や文の組み立てが例外で止まっても通る。ほかの組織の人を宛先に選ぶ誤りも、`Notification` の検証で落ちて 0 件に見える
+- **WHY**: 1 人の失敗でほかの人を止めないよう、相手ごと・社員ごとに `rescue` してログに残すだけにしている
+- **HOW**: 0 件を期待する例では `expect(Rails.error).not_to receive(:report)` も確かめる。処理に順番があるときの「片方が失敗しても続ける」は、先に処理するほうを失敗させる（後のほうだと、`rescue` を消しても緑になる）
+- verified: Rails 8.1 / 2027-01-02（4-3b-2 の実装後のレビュー）
+
 ### メール本文は `body.decoded` で読む
 
 - **WHAT**: `body.encoded` + quoted-printable のソフト改行除去（`gsub("=\r\n", "")`）はエンコーディング依存の dead code になりがち（実際の CTE が base64 だと一切発火しない）
