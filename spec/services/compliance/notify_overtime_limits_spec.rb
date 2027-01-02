@@ -146,6 +146,14 @@ RSpec.describe Compliance::NotifyOvertimeLimits do
       expect(sent { run("2026-06") }.map(&:last)).to eq([ hr, hr ])
     end
 
+    it "人事本人が超えても、人事全員（本人を含む）に知らせる。ほかに誰もいなければ、本人にだけ届く" do
+      user.update!(role: :hr_admin, manager: nil)
+      expect(sent { run("2026-06") }.map(&:last)).to contain_exactly(hr, user, hr, user)
+      ComplianceNotice.destroy_all
+      hr.update_columns(active: false)
+      expect(sent { run("2026-06") }.map(&:last)).to eq([ user, user ])
+    end
+
     it "退職した人の超過も知らせる" do
       user.update!(active: false)
       expect(sent { run("2026-06") }.map(&:last)).to eq([ manager, hr, manager ])
