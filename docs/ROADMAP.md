@@ -54,7 +54,7 @@
 - [x] **3-2 締め状態機械 + 申請制限**: `MonthlyAttendanceSummary` AASM（§13.4・submit/finalize/defer の 3 event で 5 遷移・whiny_persistence・deferral_reason 必須）＋ 横断制限（`AttendancePeriod.containing` 逆写像 ＋ `MonthlySummaries::ClosingLock` 述語 ＋ `ClosingRestricted` concern で LR/CCR/HWR の新規作成を締め月で fail-closed・`Withdrawable` guard で LR/CCR 撤回を締め月で制限・§6.7）＋ 承認時の締め再チェック（`Approve#guard!` へ `ClosingLockedError < ConflictError` を単一チョークポイント注入＝全 3 型 fail-closed by construction・ガード spec で silent-gap 動的検出・§6.6）＋ 提出フロー（`Submit`＝提出前チェック`PendingRequests`→全件再集計→submit! の 1 tx・`Finalize`/`Defer`・D7 で確定後の再集計を構造排除）＋ Policy（本人/hr_admin=提出・直属 manager/hr_admin=確定/差戻し・Scope）＋ 最小 UI ＋ 一括確定（**初の SolidQueue**＝`BulkFinalizeJob`・dev 専用 queue DB / test=:test 配線・with_tenant ラップ・冪等・per-record `finalize?` 交差で IDOR/self-finalize 防御）。**mass-assignment 締め出し・同一 org 内 IDOR は多視点レビュー(5視点)で検出し是正**（PR [#13](https://github.com/kei1110/Gatcha_on_RoR/pull/13)）
 - [x] **3-3 CSV 2 種**: 月次サマリ・日別明細（UTF-8 BOM・割増区分網羅・§6.4）。**3-3a 休暇集計の素材整備** done（AR `leave_type_id`＝複合 FK+CHECK・`ApplyApproval` set/`Withdraw` clear〔F3 撤回永久失敗を構造封鎖〕・`MonthlySummaries::LeaveAggregator`〔snapshot 優先・全種別 hours・paid 日数・period.range 直読で drift ゼロ〕・MAS 2 列。多視点 6 視点＋tenant-isolation/approval-engine レビュー clean）（PR [#16](https://github.com/kei1110/Gatcha_on_RoR/pull/16)）／**3-3b CSV 出力** done（`Csv::Row`〔BOM/CRLF/RFC4180＋型駆動整形＋formula-injection 無害化〕・`SummaryExporter`/`DailyDetailExporter`・社員識別子列・NULL 未引用空セル・AR status i18n・`policy_scope` 起点 streaming〔`.to_a` 事前確定でテナント安全・Turbo `data:turbo:false`〕・SPEC §6.4 穴埋め。whole-branch＋tenant-isolation レビュー clean）（PR [#18](https://github.com/kei1110/Gatcha_on_RoR/pull/18)）。**Phase 3（月次締め）完了**
 
-### Phase 4 — コンプライアンス・通知（進行中・4-3a 完了・次は 4-3b）
+### Phase 4 — コンプライアンス・通知（進行中・4-3b-1 完了・次は 4-3b-2）
 
 > 完了条件: バッチが毎日回り、§8 の全監視が legal 基準・テナント別子ジョブで動く。`labor-law-compliance-reviewer` の重点フェーズ
 
@@ -63,7 +63,7 @@
 - [ ] **4-3 36 協定 + 60h + 産業医 + 有給 5 日**: ComplianceService 群（法定値は定数・2 系統集計・管理監督者分岐 §8.1〜8.3, 8.6〜8.7）・退勤時即時アラート・週次/月次バッチ・段階通知／設計: `docs/superpowers/specs/2026-12-27-phase4-3a-compliance-foundation-design.md`（5 本に分割・§8 に後続への申し送り）
   - [x] **4-3a 判定の土台**（PR #100）: 法定値の定数（`Compliance::LegalLimits`）・集計の計算と保存の分離（`MonthlySummaries::Calculate`）・判定の読み口（`PeriodFigures`）・週 40h を超えた時間（`Compliance::OverFortyHours`）・組織設定を読まないことのガード spec。保存値と画面は変わらない
   - [ ] **4-3b 36 協定と 60h の判定**／設計: `docs/superpowers/specs/2027-01-01-phase4-3b-overtime-limits-design.md`（2 本に分割）
-    - [ ] **4-3b-1 判定と一覧**（実装済み・マージ待ち）: 7 つの判定（`Compliance::OvertimeJudgement`）と対象者の読み込み（`Compliance::OvertimeLimits`）・残業の上限の一覧（`/overtime_limits`）。超えている・要確認・上限以内の 3 通りで示す。フレックスは期間の総枠で数える。結果は保存しない
+    - [x] **4-3b-1 判定と一覧**（PR #109）: 7 つの判定（`Compliance::OvertimeJudgement`）と対象者の読み込み（`Compliance::OvertimeLimits`）・残業の上限の一覧（`/overtime_limits`）。超えている・要確認・上限以内の 3 通りで示す。フレックスは期間の総枠で数える。結果は保存しない
     - [ ] **4-3b-2 週次の通知**: 通知の記録・週次バッチ・通知（設計 §5）。月次バッチは作らない
   - [ ] **申請のない法定休日の、CSV を出す前の警告**: 4-3b-2 のあと、4-3c の前に別 PR で行う（社労士確認 #30 の暫定の決定）
   - [ ] **4-3c 退勤時の即時アラート**
