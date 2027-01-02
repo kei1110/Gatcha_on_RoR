@@ -176,6 +176,60 @@ RSpec.describe MonthlySummaries::UnrequestedHolidays do
     end
   end
 
+  # 1 日だけが休日労働にあたるときに、総残業・60 時間を超える分と重なる時間。その日だけを承認済みにして計算した値との差と同じになる
+  describe "該当する日が 2 日以上あるとき" do
+    def by_day(year_month = "2026-07")
+      summary = MonthlyAttendanceSummary.find_by(user:, year_month:) || close(year_month)
+      row = described_class.call(summaries: [ summary ])[summary.id]
+      result = row.by_day.map { |date, *hours| [ date.strftime("%-m/%-d"), *hours.map(&:to_f) ] }
+      expect(result).to eq(row.by_day.map { |date, *| [ date.strftime("%-m/%-d"), *approved_difference(summary, date) ] })
+      [ row.overtime_hours.to_f, row.overtime_hours_over_60.to_f, result ]
+    end
+
+    def approved_difference(summary, date)
+      hours = -> { MonthlySummaries::Calculate.call(user:, period: summary.period).values_at(:total_overtime_hours, :overtime_hours_over_60) }
+      record = AttendanceRecord.find_by!(user:, work_date: date)
+      before = hours.call
+      record.update_columns(is_holiday_work: true)
+      before.zip(hours.call).map { |all, rest| (all - rest).to_f }
+    ensure
+      record.update_columns(is_holiday_work: false)
+    end
+
+    it "別の週なら、総残業に入っている日の分だけが重なる" do
+      weekdays(12..17)
+      weekdays(26..30)
+      expect(by_day).to eq([ 8.0, 0.0, [ [ "7/12", 8.0, 0.0 ], [ "7/26", 0.0, 0.0 ] ] ])
+    end
+
+    it "同じ週なら、日ごとの時間の和は合計と一致しないことがある" do
+      legal_holiday("2026-07-15")
+      weekdays(12..16)
+      work("2026-07-17", hours: 4)
+      expect(by_day).to eq([ 4.0, 0.0, [ [ "7/12", 4.0, 0.0 ], [ "7/15", 4.0, 0.0 ] ] ])
+    end
+
+    it "60 時間を超える分と重なる時間も、日ごとに返す" do
+      legal_holiday("2026-07-19")
+      work("2026-07-12", hours: 10)
+      weekdays(13..17, hours: 19)
+      weekdays(19..24)
+      expect(by_day).to eq([ 18.0, 13.0, [ [ "7/12", 10.0, 10.0 ], [ "7/19", 8.0, 8.0 ] ] ])
+    end
+
+    it "前の期の日と当期の日があれば、日付の順に返す（#32）" do
+      legal_holiday("2026-08-09")
+      last_week_of_july
+      weekdays(9..13, month: 8)
+      expect(by_day("2026-08")).to eq([ 8.0, 0.0, [ [ "7/26", 8.0, 0.0 ], [ "8/9", 0.0, 0.0 ] ] ])
+    end
+
+    it "1 日だけなら空" do
+      weekdays(12..17)
+      expect(by_day).to eq([ 8.0, 0.0, [] ])
+    end
+  end
+
   it "いま管理監督者として登録されている人は示さない（#19・#34）。退職した人は示す（#27）" do
     work("2026-07-12")
     user.update!(active: false)

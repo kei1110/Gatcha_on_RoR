@@ -54,7 +54,7 @@ RSpec.describe "申請のない法定休日の出勤がある月次 CSV", type: 
       "休日労働として支払うときは、総残業と 60 時間を超える分に入っている同じ時間を、重ねて数えないでください。締め日をまたぐ週の分は、次の期の総残業に入ることがあります。",
       "その期の締めがないか未提出なら、CSV に出ません。", "差戻し中の社員など、締めた値と違うことがあります。", "あとから代休を取っただけの日は、振替と同じとは限りません。"
     )
-    expect(text).not_to include("60 時間を超える分には")
+    expect(text).not_to include("60 時間を超える分には", "重なる時間は")
     download
     expect(csv?).to be(true)
     expect(rows.sole).to include("総労働時間" => "48.0", "総残業" => "8.0", "60時間超残業" => "0.0", "法定休日労働" => "0.0")
@@ -71,6 +71,40 @@ RSpec.describe "申請のない法定休日の出勤がある月次 CSV", type: 
     csv
     expect(text).to include("休日太郎（2026-07-12: 8.00 時間）。この期の総残業には入りません",
                             "残業花子（2026-07-12: 10.00 時間）。このうち 10.00 時間が、この期の総残業に入ります（60 時間を超える分には 5.00 時間）")
+  end
+
+  it "該当する日が 2 日以上あれば、すべての日があたる場合と 1 日だけの場合の、重なる時間を並べる" do
+    week("2026-07-12")
+    5.times { work("2026-07-#{26 + _1}") }
+    submit("07")
+    csv
+    expect(text).to include(
+      "休日太郎（2026-07-12: 8.00 時間、2026-07-26: 8.00 時間）。このうち 8.00 時間が、この期の総残業に入ります。" \
+      "この期の総残業と重なる時間は、すべての日が休日労働にあたるなら 8.00 時間、1 日だけなら、2026-07-12 は 8.00 時間、2026-07-26 は 0.00 時間です"
+    )
+    expect(text).not_to include("60 時間を超える分とは", "2 日以上（すべてを除く）")
+  end
+
+  it "60 時間を超える分と重なる日には、その時間も添える。3 日以上なら、示していない場合があると書く" do
+    in_org { create(:company_calendar, date: "2026-07-19", day_type: :legal_holiday) }
+    work("2026-07-12", hours: 10)
+    (13..17).each { work("2026-07-#{_1}", hours: 19) }
+    week("2026-07-19")
+    work("2026-07-26")
+    submit("07")
+    csv
+    expect(text).to include(
+      "すべての日が休日労働にあたるなら 18.00 時間（60 時間を超える分とは 13.00 時間）、1 日だけなら、2026-07-12 は 10.00 時間（60 時間を超える分とは 10.00 時間）、" \
+      "2026-07-19 は 8.00 時間（60 時間を超える分とは 8.00 時間）、2026-07-26 は 0.00 時間です。2 日以上（すべてを除く）があたるときの時間は、示していません"
+    )
+  end
+
+  it "2 日以上あっても、どれも総残業に入らなければ、日ごとの時間は示さない" do
+    %w[2026-07-12 2026-07-26].each { work(_1) }
+    submit("07")
+    csv
+    expect(text).to include("休日太郎（2026-07-12: 8.00 時間、2026-07-26: 8.00 時間）。この期の総残業には入りません")
+    expect(text).not_to include("重なる時間は")
   end
 
   it "締め日をまたぐ週は、翌期の CSV でも、前の期の日として示す（#7）" do
@@ -131,6 +165,24 @@ RSpec.describe "申請のない法定休日の出勤がある月次 CSV", type: 
     expect(text).to include("（2026-07-12: 8.00 時間）。このうち 4.00 時間が")
   end
 
+  it "合計が同じでも、日ごとの時間が変われば、もう一度確かめる" do
+    in_org { create(:company_calendar, date: "2026-07-19", day_type: :legal_holiday) }
+    week("2026-07-12")
+    week("2026-07-19")
+    in_org { AttendanceRecord.find_by!(work_date: "2026-07-21").update_columns(actual_work_hours: 4) }
+    submit("07")
+    csv
+    expect(text).to include("すべての日が休日労働にあたるなら 12.00 時間、1 日だけなら、2026-07-12 は 8.00 時間、2026-07-19 は 4.00 時間です")
+    href = page.css("a").find { _1.text.include?("CSV をダウンロード") }["href"]
+    in_org do
+      AttendanceRecord.find_by!(work_date: "2026-07-14").update_columns(actual_work_hours: 4)
+      AttendanceRecord.find_by!(work_date: "2026-07-21").update_columns(actual_work_hours: 8)
+    end
+    get href, headers: headers
+    expect(csv?).to be(false)
+    expect(text).to include("すべての日が休日労働にあたるなら 12.00 時間、1 日だけなら、2026-07-12 は 4.00 時間、2026-07-19 は 8.00 時間です")
+  end
+
   it "上長には直属の部下と自分だけ、一般社員には自分だけを示す" do
     outsider = in_org { create(:user, name: "他部署", manager: hr) }
     [ member, outsider, manager ].each do |who|
@@ -168,6 +220,17 @@ RSpec.describe "申請のない法定休日の出勤がある月次 CSV", type: 
       )
       expect(text).to include("承認済みの休日出勤申請がない、法定休日の出勤について:", "あとから代休を取っただけの日は")
       expect(text).not_to include("休日太郎")
+    end
+
+    it "該当する日が 2 日以上あれば、枠の中の文の最後に、日ごとの時間を添える" do
+      5.times { work("2026-07-#{26 + _1}") }
+      in_org { MonthlySummaries::Defer.call(summary: MonthlyAttendanceSummary.sole, reason: "確認") }
+      submit("07")
+      csv
+      expect(text("#backfilled-summaries")).to include(
+        "このうち 8.00 時間が、この期の総残業に入ります。この時間は「法定休日労働」に入っていません。",
+        "重ねて数えないでください。この期の総残業と重なる時間は、すべての日が休日労働にあたるなら 8.00 時間、1 日だけなら、2026-07-12 は 8.00 時間、2026-07-26 は 0.00 時間です"
+      )
     end
 
     it "内容が変われば、印を付けた出力も確認に戻す" do

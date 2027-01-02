@@ -8,7 +8,9 @@ module MonthlySummaries
   class UnrequestedHolidays
     # own_days / previous_days = 当期の日・前の期の日（この期に付く週 40h 超に入っているものだけ）。[[日付, 実労働時間]]
     # overtime_hours / overtime_hours_over_60 = それらの日の時間のうち、この期の総残業・60h 超に入っている時間
-    Row = Data.define(:own_days, :previous_days, :overtime_hours, :overtime_hours_over_60)
+    # by_day = 該当する日が 2 日以上あるとき、その 1 日だけが休日労働にあたる場合の、上の 2 つの時間。[[日付, 総残業, 60h 超]]。
+    #          同じ週の日どうしは重なるので、足しても上の時間にはならない
+    Row = Data.define(:own_days, :previous_days, :overtime_hours, :overtime_hours_over_60, :by_day)
 
     def self.call(summaries:) = new(summaries).call
 
@@ -57,10 +59,14 @@ module MonthlySummaries
       previous = previous.select { calculate(user, period, records - [ _1 ])[:total_overtime_hours] < all[:total_overtime_hours] }
       return if own.empty? && previous.empty?
 
-      rest = calculate(user, period, records - own - previous)
-      Row.new(own_days: days(own), previous_days: days(previous),
-              overtime_hours: all[:total_overtime_hours] - rest[:total_overtime_hours],
-              overtime_hours_over_60: all[:overtime_hours_over_60] - rest[:overtime_hours_over_60])
+      shown = previous + own
+      overlap = lambda do |excluded|
+        rest = calculate(user, period, records - excluded)
+        %i[total_overtime_hours overtime_hours_over_60].map { all[_1] - rest[_1] }
+      end
+      overtime_hours, overtime_hours_over_60 = overlap.call(shown)
+      Row.new(own_days: days(own), previous_days: days(previous), overtime_hours:, overtime_hours_over_60:,
+              by_day: shown.many? ? shown.map { [ _1.work_date, *overlap.call([ _1 ]) ] } : [])
     end
 
     def unrequested?(record) = Calculate.holiday_work?(record, day_types, holiday_basis: :calendar) && !record.is_holiday_work

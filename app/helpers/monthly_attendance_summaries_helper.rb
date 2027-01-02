@@ -78,9 +78,19 @@ module MonthlyAttendanceSummariesHelper
       end
   end
 
+  # 該当する日が 2 日以上ある人に添える。上の時間がどの日の分かは分からず、一部の日だけを休日労働として払うときに、引きすぎるため。
+  # 日ごとの時間は足しても全体にならないことがあるので、全体の時間と並べる
+  def unrequested_holidays_by_day_text(row)
+    return if row.by_day.empty? || !row.overtime_hours.positive?
+
+    days = row.by_day.map { |date, *hours| "#{date} は #{overlap_text(*hours)}" }
+    "。この期の総残業と重なる時間は、すべての日が休日労働にあたるなら #{overlap_text(row.overtime_hours, row.overtime_hours_over_60)}、" \
+      "1 日だけなら、#{days.join("、")}です#{"。2 日以上（すべてを除く）があたるときの時間は、示していません" if days.size > 2}"
+  end
+
   def unrequested_holidays_note(row)
     "承認済みの休日出勤申請がない、法定休日の出勤があります#{unrequested_holidays_text(row)}。この時間は「法定休日労働」に入っていません。" \
-      "休日労働にあたるかを確かめ、#{PAYMENT_CHECK}。#{HOLIDAY_DOUBLE_COUNT}"
+      "休日労働にあたるかを確かめ、#{PAYMENT_CHECK}。#{HOLIDAY_DOUBLE_COUNT}#{unrequested_holidays_by_day_text(row)}"
   end
 
   # 退職した社員の締めに添える注意（MonthlySummaries::RetireeCarryovers）。月次 CSV の確認の指紋にもこの文を使う。
@@ -92,6 +102,10 @@ module MonthlyAttendanceSummariesHelper
   end
 
   private
+
+  def overlap_text(hours, over_60)
+    "#{two_decimals(hours)} 時間#{"（60 時間を超える分とは #{two_decimals(over_60)} 時間）" if over_60.positive?}"
+  end
 
   def two_decimals(hours) = number_with_precision(hours, precision: 2)
 

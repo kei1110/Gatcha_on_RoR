@@ -5,7 +5,7 @@
     <p>次の社員は、会社カレンダーの法定休日に出勤していますが、承認済みの休日出勤申請がありません。この時間は、CSV の「法定休日労働」に入っていません。休日労働にあたるかを確かめ、<%= MonthlyAttendanceSummariesHelper::PAYMENT_CHECK %>:</p>
     <ul class="mt-1 list-disc space-y-1 pl-5">
       <% summaries.each do |s| %>
-        <li><%= link_to "#{s.user.employee_code} #{s.user.name}", monthly_attendance_summary_path(s), class: "underline" %><%= unrequested_holidays_text(rows[s.id]) %></li>
+        <li><%= link_to "#{s.user.employee_code} #{s.user.name}", monthly_attendance_summary_path(s), class: "underline" %><%= unrequested_holidays_text(rows[s.id]) %><%= unrequested_holidays_by_day_text(rows[s.id]) %></li>
       <% end %>
     </ul>
   <% else %>
