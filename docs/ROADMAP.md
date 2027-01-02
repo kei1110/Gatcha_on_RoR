@@ -64,7 +64,7 @@
   - [x] **4-3a 判定の土台**（PR #100）: 法定値の定数（`Compliance::LegalLimits`）・集計の計算と保存の分離（`MonthlySummaries::Calculate`）・判定の読み口（`PeriodFigures`）・週 40h を超えた時間（`Compliance::OverFortyHours`）・組織設定を読まないことのガード spec。保存値と画面は変わらない
   - [x] **4-3b 36 協定と 60h の判定**／設計: `docs/superpowers/specs/2027-01-01-phase4-3b-overtime-limits-design.md`（2 本に分割）
     - [x] **4-3b-1 判定と一覧**（PR #109）: 7 つの判定（`Compliance::OvertimeJudgement`）と対象者の読み込み（`Compliance::OvertimeLimits`）・残業の上限の一覧（`/overtime_limits`）。超えている・要確認・上限以内の 3 通りで示す。フレックスは期間の総枠で数える。結果は保存しない
-    - [x] **4-3b-2 週次の通知**: 超えた人を、週に 1 回、上長と人事へ知らせる（`Compliance::NotifyOvertimeLimits`）。同じ超過は 1 回だけ（`ComplianceNotice`）。月次バッチは作らない。接ぎ目レビュー: 実施済み（2027-01-02・発動条件 2。1 本目が `OvertimeLimits`・`Verdict` を新設したため。結果は設計 §13）
+    - [x] **4-3b-2 週次の通知**（PR #110）: 超えた人を、週に 1 回、上長と人事へ知らせる（`Compliance::NotifyOvertimeLimits`）。同じ超過は 1 回だけ（`ComplianceNotice`）。月次バッチは作らない。接ぎ目レビュー: 実施済み（2027-01-02・発動条件 2。1 本目が `OvertimeLimits`・`Verdict` を新設したため。結果は設計 §13）
   - [ ] **申請のない法定休日の、CSV を出す前の警告**: 4-3b-2 のあと、4-3c の前に別 PR で行う（社労士確認 #30 の暫定の決定）
   - [ ] **4-3c 退勤時の即時アラート**
   - [ ] **4-3d 産業医面談**: 対象判定・本人への通知・面談の記録
