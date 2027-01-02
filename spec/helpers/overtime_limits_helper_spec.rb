@@ -4,7 +4,7 @@ require "rails_helper"
 
 RSpec.describe OvertimeLimitsHelper, type: :helper do
   def value(kind, hours)
-    verdict = Compliance::OvertimeJudgement::Verdict.new(kind:, status: :within, counted: hours.to_d, without_break: 0, reasons: [],
+    verdict = Compliance::OvertimeJudgement::Verdict.new(kind:, status: :within, counted: hours.to_d, without_break: 0, with_next_week: 0, exceeded_with_next_week: false, reasons: [],
                                                          figures: [ nil, nil ], basis: :overtime, next_week: [])
     helper.overtime_limit_value(verdict)
   end
@@ -37,7 +37,7 @@ RSpec.describe OvertimeLimitsHelper, type: :helper do
     end
 
     def notes(status, figures, next_week: [], kind: :annual_360)
-      verdict = Compliance::OvertimeJudgement::Verdict.new(kind:, status:, counted: 0, without_break: 0, reasons: [],
+      verdict = Compliance::OvertimeJudgement::Verdict.new(kind:, status:, counted: 0, without_break: 0, with_next_week: 0, exceeded_with_next_week: false, reasons: [],
                                                            figures:, basis: :overtime, next_week:)
       row = Compliance::OvertimeLimits::Row.new(user: build(:user), verdicts: [ verdict ], figures:, on_duty: false)
       ActsAsTenant.with_tenant(organization) { helper.overtime_limit_notes(row, {}) }

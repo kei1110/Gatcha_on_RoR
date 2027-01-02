@@ -12,8 +12,9 @@ module Compliance
 
     # counted・without_break は limit と比べた値（months_over_45 は回数、average_80 は 1 か月あたりの平均、ほかは時間）。
     # figures は足し合わせた期。basis は使った時間の系統（PeriodFigures::Level）。reasons は needs_review の理由。
-    # next_week は、期末の週の時間を足した期のうち、その時間がある期
-    Verdict = Data.define(:kind, :status, :counted, :without_break, :reasons, :figures, :basis, :next_week) do
+    # next_week は、期末の週の時間を足した期のうち、その時間がある期。
+    # with_next_week は、集計に入った時間に期末の週の分だけを足した値（集計に入っていない日は足さない）
+    Verdict = Data.define(:kind, :status, :counted, :without_break, :with_next_week, :exceeded_with_next_week, :reasons, :figures, :basis, :next_week) do
       def exceeded? = status == :exceeded
       def needs_review? = status == :needs_review
     end
@@ -49,7 +50,7 @@ module Compliance
     def total(kind, figures, basis, &over)
       counted = figures.sum(BigDecimal("0")) { _1.counted.public_send(basis).hours }
       verdict(kind, figures, basis, counted:, without_break: with_next(figures, :without_break, basis),
-              estimated: with_next(figures, :estimated, basis), next_week: figures.last(1), &over)
+              with_next_week: with_next(figures, :counted, basis), estimated: with_next(figures, :estimated, basis), next_week: figures.last(1), &over)
     end
 
     # 期末の週の分を足すのは最後の期だけ。途中の期の分は、翌期の値に入っている
@@ -58,12 +59,13 @@ module Compliance
       rest.sum(BigDecimal("0"), &:hours) + last.with_next
     end
 
-    # 割り算をせずに合計で比べる。窓は最も重い結果のものを 1 つ返す（同じなら平均の大きいほう）
+    # 割り算をせずに合計で比べる。窓は最も重い結果のものを 1 つ返す。
+    # 同じ結果なら、期末の週の分で超える窓（退勤忘れのある別の窓に隠さない）、平均の大きい窓の順に選ぶ
     def average_80
       AVERAGE_MONTHS.map do |months|
         sum = total(:average_80, @figures.last(months), :combined) { _1 > LegalLimits::MULTI_MONTH_AVERAGE_HOURS * months }
-        sum.with(counted: sum.counted / months, without_break: sum.without_break / months)
-      end.min_by { [ STATUSES.index(_1.status), -_1.counted ] }
+        sum.with(**%i[counted without_break with_next_week].index_with { sum.public_send(_1) / months })
+      end.min_by { [ STATUSES.index(_1.status), _1.exceeded_with_next_week ? 0 : 1, -_1.counted ] }
     end
 
     # 期末の週の分は、それぞれの期で足す（どの期に付くかで回数が変わるため）。上限の分からない期は 1 回と数える
@@ -71,10 +73,10 @@ module Compliance
       over = ->(hours) { hours > LegalLimits::MONTHLY_OVERTIME_HOURS }
       count = ->(level) { @year.count { _1.unknown || over.(_1.public_send(level).overtime.with_next) } }
       verdict(:months_over_45, @year, :overtime, counted: @year.count { over.(_1.counted.overtime.hours) }, without_break: count.(:without_break),
-              estimated: count.(:estimated), next_week: @year, unknown: false) { _1 > LegalLimits::MONTHS_OVER_45_PER_YEAR }
+              with_next_week: @year.count { over.(_1.counted.overtime.with_next) }, estimated: count.(:estimated), next_week: @year, unknown: false) { _1 > LegalLimits::MONTHS_OVER_45_PER_YEAR }
     end
 
-    def verdict(kind, figures, basis, counted:, estimated:, without_break:, next_week:, unknown: figures.any?(&:unknown))
+    def verdict(kind, figures, basis, counted:, estimated:, without_break:, with_next_week:, next_week:, unknown: figures.any?(&:unknown))
       status = if yield(counted) then :exceeded
       elsif unknown || yield(estimated) then :needs_review
       elsif yield(without_break) then :break_only
@@ -82,7 +84,7 @@ module Compliance
       end
       next_week = next_week.select { _1.estimated.public_send(basis).next_hours.positive? }
       reasons = status == :needs_review ? reasons(figures, next_week) : []
-      Verdict.new(kind:, status:, counted:, without_break:, reasons:, figures:, basis:, next_week:)
+      Verdict.new(kind:, status:, counted:, without_break:, with_next_week:, exceeded_with_next_week: yield(with_next_week), reasons:, figures:, basis:, next_week:)
     end
 
     # 足したものをすべて挙げる。どれが結果を変えたかは調べない

@@ -159,4 +159,25 @@ RSpec.describe Notifier, type: :service do
       end
     end
   end
+
+  # 失敗として呼び出し元に返すと、知らせた記録を残さない呼び出し元が、毎週送り直す
+  describe "保存したあとの失敗" do
+    before { allow(Rails.error).to receive(:report) }
+
+    it "画面への配信に失敗しても、通知は残り、メールも予約する" do
+      allow(Turbo::StreamsChannel).to receive(:broadcast_prepend_to).and_raise("cable")
+      expect { expect(call(priority: :action_required)).to be_a(Notification) }.to have_enqueued_job(NotificationEmailJob)
+      expect(Rails.error).to have_received(:report).with(instance_of(RuntimeError), hash_including(handled: true))
+    end
+
+    it "メールの予約に失敗しても、通知と、あとで拾う配信の記録は残る" do
+      allow(NotificationEmailJob).to receive(:set).and_raise("queue")
+      expect(call(priority: :action_required)).to be_a(Notification)
+      expect(ActsAsTenant.with_tenant(org) { NotificationDelivery.email.pending.count }).to eq(1)
+    end
+
+    it "保存できなければ、例外を返す" do
+      expect { call(title: nil) }.to raise_error(ActiveRecord::RecordInvalid)
+    end
+  end
 end

@@ -31,12 +31,21 @@ class Notifier
       delivery = build_email_delivery(notification)
     end
     # tx 確定後（§9③）: 幻ベル・未コミット sweep を防ぐため commit 後に発火
-    broadcast_in_app(notification)
-    enqueue_email(delivery) if delivery
+    after_save("broadcast") { broadcast_in_app(notification) }
+    after_save("enqueue") { enqueue_email(delivery) } if delivery
     notification
   end
 
   private
+
+  # 保存は済んでいるので、失敗しても呼び出し元には返さない（送れなかったと見て送り直すと、二重に届く）。
+  # 予約できなかったメールは、毎時の NotificationDispatchJob が拾う
+  def after_save(step)
+    yield
+  rescue StandardError => e
+    Rails.logger.error("[Notifier] #{step} 失敗 source_type=#{@source_type} target_user=#{@target_user.id}: #{e.class}: #{e.message}")
+    Rails.error.report(e, handled: true)
+  end
 
   # 優先度 × 二重 opt-in（§4.1）で email Delivery を作成。不要なら nil。
   def build_email_delivery(notification)
