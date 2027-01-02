@@ -62,7 +62,10 @@
   <% end %>
   <% can_select = policy(MonthlyAttendanceSummary).backfilled_summary_csv? %>
   <% if @backfilled.any? %>
-    <%= render "backfilled_rows", rows: @backfilled, can_select:, previous_gap_dates: @previous_gap_dates, uncounted_dates: @uncounted_dates %>
+    <%= render "backfilled_rows", rows: @backfilled, can_select:, previous_gap_dates: @previous_gap_dates, uncounted_dates: @uncounted_dates, unrequested_holidays: @unrequested_holidays %>
+  <% end %>
+  <% if @unrequested_holidays.any? %>
+    <%= render "unrequested_holidays", summaries: @unrequested, rows: @unrequested_holidays %>
   <% end %>
   <div class="mt-6 flex flex-wrap items-center gap-4">
     <% if can_select && @backfilled.any?(&:selectable?) %>
