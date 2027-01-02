@@ -85,7 +85,7 @@ module MonthlyAttendanceSummariesHelper
 
     days = row.by_day.map { |date, *hours| "#{date} は #{overlap_text(*hours)}" }
     "。この期の総残業と重なる時間は、すべての日が休日労働にあたるなら #{overlap_text(row.overtime_hours, row.overtime_hours_over_60)}、" \
-      "1 日だけなら、#{days.join("、")}です#{"。2 日以上（すべてを除く）があたるときの時間は、示していません" if days.size > 2}"
+      "1 日だけなら、#{days.join("、")}です#{"。2 日以上（すべてを除く）があたるときの時間は、示していません。日ごとの時間を足しても、正しい時間にならないことがあります" if days.size > 2}"
   end
 
   def unrequested_holidays_note(row)

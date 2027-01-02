@@ -196,20 +196,20 @@ RSpec.describe MonthlySummaries::UnrequestedHolidays do
       record.update_columns(is_holiday_work: false)
     end
 
-    it "別の週なら、総残業に入っている日の分だけが重なる" do
+    it "別の週なら、総残業に入っている日の分だけが重なる（#36）" do
       weekdays(12..17)
       weekdays(26..30)
       expect(by_day).to eq([ 8.0, 0.0, [ [ "7/12", 8.0, 0.0 ], [ "7/26", 0.0, 0.0 ] ] ])
     end
 
-    it "同じ週なら、日ごとの時間の和は合計と一致しないことがある" do
+    it "同じ週なら、日ごとの時間の和は合計と一致しないことがある（#37）" do
       legal_holiday("2026-07-15")
       weekdays(12..16)
       work("2026-07-17", hours: 4)
       expect(by_day).to eq([ 4.0, 0.0, [ [ "7/12", 4.0, 0.0 ], [ "7/15", 4.0, 0.0 ] ] ])
     end
 
-    it "60 時間を超える分と重なる時間も、日ごとに返す" do
+    it "60 時間を超える分と重なる時間も、日ごとに返す（#38）" do
       legal_holiday("2026-07-19")
       work("2026-07-12", hours: 10)
       weekdays(13..17, hours: 19)
@@ -217,7 +217,7 @@ RSpec.describe MonthlySummaries::UnrequestedHolidays do
       expect(by_day).to eq([ 18.0, 13.0, [ [ "7/12", 10.0, 10.0 ], [ "7/19", 8.0, 8.0 ] ] ])
     end
 
-    it "前の期の日と当期の日があれば、日付の順に返す（#32）" do
+    it "前の期の日と当期の日があれば、日付の順に返す" do
       legal_holiday("2026-08-09")
       last_week_of_july
       weekdays(9..13, month: 8)
